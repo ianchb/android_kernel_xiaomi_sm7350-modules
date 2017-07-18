@@ -138,6 +138,7 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 	struct sde_kms *sde_kms;
 	u32 bl_max_level = 0;
 	u32 brightness_max_level = 0;
+	u32 bl_min, bl_range;
 
 	sde_kms = sde_connector_get_kms(&c_conn->base);
 	if (!sde_kms) {
@@ -157,30 +158,37 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 		if (!dsi_display || !dsi_display->panel)
 			return -EINVAL;
 		dsi_bl = &dsi_display->panel->bl_config;
-		bl_max_level = dsi_bl->bl_max_level;
-		brightness_max_level =
-			dsi_display->panel->bl_config.brightness_max_level;
-	} else if (c_conn->connector_type == DRM_MODE_CONNECTOR_eDP) {
-		dp_panel = (struct dp_panel *) c_conn->drv_panel;
-		if (dp_panel) {
-			bl_max_level = dp_panel->bl_config.bl_max_level;
-			brightness_max_level =
-				dp_panel->bl_config.brightness_max_level;
+		bl_min = min(dsi_bl->bl_max_level, dsi_bl->bl_min_level ?: 1);
+		bl_range = dsi_bl->bl_max_level - bl_min;
+
+		brightness_max_level = dsi_bl->brightness_max_level;
+		brightness = min_t(u32, brightness, brightness_max_level);
+		brightness = min_t(u32, brightness, c_conn->thermal_max_brightness);
+		dsi_bl->brightness = brightness;
+
+		bl_lvl = 0;
+		if (brightness) {
+			bl_lvl = bl_min;
+			if (brightness_max_level > 1)
+				bl_lvl += DIV_ROUND_CLOSEST_ULL(
+					(u64)(brightness - 1) * bl_range,
+					brightness_max_level - 1);
 		}
+	} else if (c_conn->connector_type == DRM_MODE_CONNECTOR_eDP) {
+		dp_panel = (struct dp_panel *)c_conn->drv_panel;
+		if (!dp_panel || !dp_panel->bl_config.brightness_max_level)
+			return -EINVAL;
+
+		bl_max_level = dp_panel->bl_config.bl_max_level;
+		brightness_max_level = dp_panel->bl_config.brightness_max_level;
+		brightness = min_t(u32, brightness, bl_max_level);
+		brightness = min_t(u32, brightness, c_conn->thermal_max_brightness);
+		bl_lvl = mult_frac(brightness, bl_max_level, brightness_max_level);
+		if (!bl_lvl && brightness)
+			bl_lvl = 1;
+	} else {
+		return -EINVAL;
 	}
-
-	if (brightness > bl_max_level)
-		brightness = bl_max_level;
-	if (brightness > c_conn->thermal_max_brightness)
-		brightness = c_conn->thermal_max_brightness;
-
-	if (c_conn->connector_type == DRM_MODE_CONNECTOR_DSI)
-		dsi_display->panel->bl_config.brightness = brightness;
-	/* map UI brightness into driver backlight level with rounding */
-	bl_lvl = mult_frac(brightness, bl_max_level, brightness_max_level);
-
-	if (!bl_lvl && brightness)
-		bl_lvl = 1;
 
 	if (!(dsi_bl ? dsi_bl->allow_bl_update : c_conn->allow_bl_update)) {
 		if (dsi_bl)
