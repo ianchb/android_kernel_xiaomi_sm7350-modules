@@ -1,0 +1,13 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
+
+package(
+    default_visibility = ["//visibility:public"],
+)
+
+ddk_module(
+    name = "lahaina_perf_ir_spi",
+    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    srcs = ["ir-spi.c"],
+    deps = ["//soc-repo:all_headers"],
+    out = "ir-spi.ko",
+)
