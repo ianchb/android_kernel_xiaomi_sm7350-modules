@@ -7,6 +7,7 @@
 
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_atomic.h>
+#include <drm/mi_disp_notifier.h>
 #include <drm/drm_edid.h>
 
 #include "msm_kms.h"
@@ -14,6 +15,7 @@
 #include "dsi_drm.h"
 #include "sde_trace.h"
 #include "sde_dbg.h"
+#include "mi_dsi_display.h"
 #include "msm_drv.h"
 #include "sde_encoder.h"
 
@@ -182,6 +184,8 @@ static int dsi_bridge_attach(struct drm_bridge *bridge,
 static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 {
 	int rc = 0;
+	int power_mode;
+	struct mi_disp_notifier notify_data;
 	struct dsi_bridge *c_bridge = to_dsi_bridge(bridge);
 
 	if (!bridge) {
@@ -213,6 +217,11 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 		return;
 	}
 
+	power_mode = sde_connector_get_lp(c_bridge->display->drm_conn);
+	notify_data.disp_id = mi_get_disp_id(c_bridge->display);
+	notify_data.data = &power_mode;
+	mi_disp_notifier_call_chain(MI_DISP_DPMS_EARLY_EVENT, &notify_data);
+
 	SDE_ATRACE_BEGIN("dsi_display_prepare");
 	rc = dsi_display_prepare(c_bridge->display);
 	if (rc) {
@@ -230,6 +239,7 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 				c_bridge->id, rc);
 		(void)dsi_display_unprepare(c_bridge->display);
 	}
+	mi_disp_notifier_call_chain(MI_DISP_DPMS_EVENT, &notify_data);
 	SDE_ATRACE_END("dsi_display_enable");
 
 	rc = dsi_display_splash_res_cleanup(c_bridge->display);
@@ -314,6 +324,8 @@ static void dsi_bridge_disable(struct drm_bridge *bridge)
 static void dsi_bridge_post_disable(struct drm_bridge *bridge)
 {
 	int rc = 0;
+	int power_mode;
+	struct mi_disp_notifier notify_data;
 	struct dsi_display *display;
 	struct dsi_bridge *c_bridge = to_dsi_bridge(bridge);
 
@@ -323,8 +335,15 @@ static void dsi_bridge_post_disable(struct drm_bridge *bridge)
 	}
 
 	display = c_bridge->display;
+	if (!display || !display->panel)
+		return;
 
 	SDE_ATRACE_BEGIN("dsi_bridge_post_disable");
+	power_mode = sde_connector_get_lp(c_bridge->display->drm_conn);
+	notify_data.disp_id = mi_get_disp_id(c_bridge->display);
+	notify_data.data = &power_mode;
+	mi_disp_notifier_call_chain(MI_DISP_DPMS_EARLY_EVENT, &notify_data);
+
 	SDE_ATRACE_BEGIN("dsi_display_disable");
 	rc = dsi_display_disable(c_bridge->display);
 	if (rc) {
@@ -346,6 +365,7 @@ static void dsi_bridge_post_disable(struct drm_bridge *bridge)
 		return;
 	}
 	SDE_ATRACE_END("dsi_bridge_post_disable");
+	mi_disp_notifier_call_chain(MI_DISP_DPMS_EVENT, &notify_data);
 }
 
 static void dsi_bridge_mode_set(struct drm_bridge *bridge,

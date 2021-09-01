@@ -9,6 +9,7 @@ ddk_headers(
     name = "linux_includes",
     hdrs = glob([
       "include/linux/*.h",
+      "include/drm/mi_disp_notifier.h",
     ]),
     includes = ["include"]
 )
@@ -35,8 +36,9 @@ ddk_headers(
     name = "dsi_headers",
     hdrs = glob([
       "msm/dsi/*.h",
+      "msm/mi_disp/mi_dsi_display.h",
     ]),
-    includes = ["msm/dsi"]
+    includes = ["msm/dsi", "msm/mi_disp"]
 )
 
 ddk_headers(

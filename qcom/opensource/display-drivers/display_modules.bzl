@@ -143,6 +143,8 @@ module_entry(
             "msm/dsi/dsi_drm.c",
             "msm/dsi/dsi_display.c",
             "msm/dsi/dsi_panel.c",
+            "msm/mi_disp/mi_disp_notifier.c",
+            "msm/mi_disp/mi_dsi_display.c",
             "msm/dsi/dsi_clk_manager.c",
             "msm/dsi/dsi_display_test.c",
          ],
