@@ -1195,6 +1195,11 @@ static int dsi_panel_parse_misc_host_config(struct dsi_host_common_cfg *host,
 		host->dma_sched_window = 0;
 	else
 		host->dma_sched_window = window;
+
+	rc = utils->read_u32(utils->data, "qcom,mdss-dsi-clk-strength",
+				  &host->clk_strength);
+	host->clk_strength_valid = !rc;
+
 	rc = utils->read_u32(utils->data, "qcom,vert-padding-value", &host->vpadding);
 	host->line_insertion_enable = (rc || host->vpadding <= 0) ? false : true;
 	DSI_DEBUG("[%s] DMA scheduling parameters Line: %d Window: %d\n", name,

@@ -507,6 +507,8 @@ struct dsi_split_link_config {
  *			 cmd it points to the line after TE.
  * @dma_sched_window:	 Determines the width of the window during the
  *			 DSI command will be sent by the HW.
+ * @clk_strength:       Panel-specific D-PHY clock drive strength.
+ * @clk_strength_valid: The panel specifies a clock drive strength.
  * @vpadding:			 panel stacking height.
  * @line_insertion_enable: line insertion support enable.
  */
@@ -538,6 +540,8 @@ struct dsi_host_common_cfg {
 	u32 byte_intf_clk_div;
 	u32 dma_sched_line;
 	u32 dma_sched_window;
+	u32 clk_strength;
+	bool clk_strength_valid;
 	u32 vpadding;
 	bool line_insertion_enable;
 };
