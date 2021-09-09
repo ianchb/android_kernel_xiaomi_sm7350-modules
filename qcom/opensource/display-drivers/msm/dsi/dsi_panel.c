@@ -633,6 +633,28 @@ error:
 	return rc;
 }
 
+static int dsi_panel_update_doze(struct dsi_panel *panel)
+{
+	enum dsi_cmd_set_type command = panel->doze_enabled ?
+		DSI_CMD_SET_MI_DOZE_HBM : DSI_CMD_SET_MI_DOZE_HBM_NOLP;
+
+	return dsi_panel_tx_cmd_set(panel, command);
+}
+
+static int dsi_panel_set_doze_status(struct dsi_panel *panel, bool status)
+{
+	int rc;
+
+	if (status == panel->doze_enabled)
+		return 0;
+
+	panel->doze_enabled = status;
+	rc = dsi_panel_update_doze(panel);
+	if (rc)
+		panel->doze_enabled = !status;
+	return rc;
+}
+
 int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 {
 	int rc = 0;
@@ -1902,6 +1924,8 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command",
 	"qcom,mdss-dsi-qsync-on-commands",
 	"qcom,mdss-dsi-qsync-off-commands",
+	"mi,mdss-dsi-doze-hbm-command",
+	"mi,mdss-dsi-doze-hbm-nolp-command",
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -1930,6 +1954,8 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command-state",
 	"qcom,mdss-dsi-qsync-on-commands-state",
 	"qcom,mdss-dsi-qsync-off-commands-state",
+	"mi,mdss-dsi-doze-hbm-command-state",
+	"mi,mdss-dsi-doze-hbm-nolp-command-state",
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -4490,6 +4516,8 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n",
 		       panel->name, rc);
+	else
+		rc = dsi_panel_set_doze_status(panel, true);
 exit:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -4512,6 +4540,8 @@ int dsi_panel_set_lp2(struct dsi_panel *panel)
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP2 cmd, rc=%d\n",
 		       panel->name, rc);
+	else
+		rc = dsi_panel_set_doze_status(panel, true);
 exit:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -4542,6 +4572,8 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 	if (rc)
 		DSI_ERR("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n",
 		       panel->name, rc);
+	else
+		rc = dsi_panel_set_doze_status(panel, false);
 exit:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -4983,6 +5015,7 @@ int dsi_panel_disable(struct dsi_panel *panel)
 		}
 	}
 	panel->panel_initialized = false;
+	panel->doze_enabled = false;
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 
 	mutex_unlock(&panel->panel_lock);
