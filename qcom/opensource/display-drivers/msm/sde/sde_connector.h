@@ -1393,4 +1393,6 @@ bool sde_connector_is_line_insertion_supported(struct sde_connector *sde_conn);
  */
 void sde_connector_report_panel_dead(struct sde_connector *conn, bool skip_pre_kickoff);
 
+void sde_connector_fod_post_kickoff(struct drm_connector *connector);
+
 #endif /* _SDE_CONNECTOR_H_ */
