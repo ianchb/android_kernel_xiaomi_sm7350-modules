@@ -639,6 +639,9 @@ static int dsi_panel_update_doze(struct dsi_panel *panel)
 	enum dsi_cmd_set_type command = panel->doze_enabled ?
 		DSI_CMD_SET_MI_DOZE_HBM : DSI_CMD_SET_MI_DOZE_HBM_NOLP;
 
+	if (panel->fod_hbm_enabled)
+		return 0;
+
 	return dsi_panel_tx_cmd_set(panel, command);
 }
 
