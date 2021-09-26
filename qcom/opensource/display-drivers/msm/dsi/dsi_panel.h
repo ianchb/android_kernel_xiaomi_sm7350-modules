@@ -262,6 +262,7 @@ struct dsi_panel {
 
 	bool panel_initialized;
 	bool doze_enabled;
+	bool doze_requested;
 	bool te_using_watchdog_timer;
 	struct dsi_qsync_capabilities qsync_caps;
 	struct dsi_avr_capabilities avr_caps;

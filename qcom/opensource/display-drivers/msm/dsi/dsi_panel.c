@@ -634,29 +634,28 @@ error:
 	return rc;
 }
 
-static int dsi_panel_update_doze(struct dsi_panel *panel)
+static int dsi_panel_apply_doze_status(struct dsi_panel *panel)
 {
-	enum dsi_cmd_set_type command = panel->doze_enabled ?
-		DSI_CMD_SET_MI_DOZE_HBM : DSI_CMD_SET_MI_DOZE_HBM_NOLP;
+	enum dsi_cmd_set_type command;
+	int rc;
 
-	if (panel->fod_hbm_enabled)
+	if (panel->doze_requested == panel->doze_enabled ||
+	    panel->fod_hbm_enabled ||
+	    (panel->doze_requested && !panel->bl_config.allow_bl_update))
 		return 0;
 
-	return dsi_panel_tx_cmd_set(panel, command);
+	command = panel->doze_requested ?
+		DSI_CMD_SET_MI_DOZE_HBM : DSI_CMD_SET_MI_DOZE_HBM_NOLP;
+	rc = dsi_panel_tx_cmd_set(panel, command);
+	if (!rc)
+		panel->doze_enabled = panel->doze_requested;
+	return rc;
 }
 
 static int dsi_panel_set_doze_status(struct dsi_panel *panel, bool status)
 {
-	int rc;
-
-	if (status == panel->doze_enabled)
-		return 0;
-
-	panel->doze_enabled = status;
-	rc = dsi_panel_update_doze(panel);
-	if (rc)
-		panel->doze_enabled = !status;
-	return rc;
+	panel->doze_requested = status;
+	return dsi_panel_apply_doze_status(panel);
 }
 
 static int dsi_panel_update_cmd_reg51(struct dsi_panel *panel, enum dsi_cmd_set_type type,
@@ -815,6 +814,11 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 		DSI_ERR("Backlight type(%d) not supported\n", bl->type);
 		rc = -ENOTSUPP;
 	}
+
+	if (!rc)
+		rc = dsi_panel_apply_doze_status(panel);
+	if (rc)
+		DSI_ERR("[%s] unable to apply doze on, rc=%d\n", panel->name, rc);
 
 	bl->real_bl_level = bl_lvl;
 
@@ -5285,6 +5289,7 @@ int dsi_panel_disable(struct dsi_panel *panel)
 	}
 	panel->panel_initialized = false;
 	panel->doze_enabled = false;
+	panel->doze_requested = false;
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 
 	mutex_unlock(&panel->panel_lock);
