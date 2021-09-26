@@ -143,6 +143,8 @@ struct dsi_backlight_config {
 	u32 dimming_min_bl;
 	u32 dimming_status;
 	bool user_disable_notification;
+	bool allow_bl_update;
+	u32 unset_bl_level;
 
 	int en_gpio;
 	/* PWM params */
