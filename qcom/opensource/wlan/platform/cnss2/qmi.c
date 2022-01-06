@@ -6,6 +6,9 @@
 
 #include <linux/delay.h>
 #include <linux/module.h>
+#ifdef CONFIG_XIAOMI_WLAN_HWID
+#include <linux/hwid.h>
+#endif
 #include <linux/soc/qcom/qmi.h>
 #include <linux/vmalloc.h>
 
@@ -26,6 +29,7 @@
 #define BIN_BDF_FILE_NAME_GF		"bdwlang.bin"
 #define BIN_BDF_FILE_NAME_PREFIX	"bdwlan.b"
 #define BIN_BDF_FILE_NAME_GF_PREFIX	"bdwlang.b"
+#define DMS_MAC_NOT_PROVISIONED		16
 #define REGDB_FILE_NAME			"regdb.bin"
 #define HDS_FILE_NAME			"hds.bin"
 #define CHIP_ID_GF_MASK			0x10
@@ -879,12 +883,83 @@ static char *cnss_bdf_type_to_str(enum cnss_bdf_type bdf_type)
 	}
 }
 
+#ifdef CONFIG_XIAOMI_WLAN_HWID
+static const char *cnss_xiaomi_bdf_name(const struct cnss_plat_data *plat_priv)
+{
+	u32 hw_platform_ver = get_hw_version_platform();
+	u32 hw_country_ver = get_hw_country_version();
+	u32 hw_version_build = get_hw_version_build();
+	u32 hw_version_major = get_hw_version_major();
+	u32 hw_version_minor = get_hw_version_minor();
+
+	if (hw_platform_ver == HARDWARE_PROJECT_J18) {
+		if ((hw_version_major == 9) || ((hw_version_major == 2) && ((hw_version_minor == 1) ||
+			(hw_version_minor == 6))))
+			return "bd_j18te.elf";
+		else
+			return "bd_j18.elf";
+	} else if (hw_platform_ver == HARDWARE_PROJECT_K2) {
+		return "bd_k2.elf";
+	} else if (hw_platform_ver == HARDWARE_PROJECT_K1) {
+		if (CountryGlobal == hw_country_ver) {
+			return "bd_k1gl.elf";
+		} else {
+			return "bd_k1.elf";
+		}
+	} else if (hw_platform_ver == HARDWARE_PROJECT_K1A) {
+		return "bd_k1.elf";
+	} else if (hw_platform_ver == HARDWARE_PROJECT_K9) {
+		if (CountryGlobal == hw_country_ver) {
+			return "bd_k9gl.elf";
+		} else if (CountryJapan == hw_country_ver) {
+			return "bd_k9jp.elf";
+		} else {
+			return "bd_k9.elf";
+		}
+	} else if (hw_platform_ver == HARDWARE_PROJECT_K11) {
+		/* P0, P1, P2.0 CN and P2.0 IN have crystal. For others, crystal was removed*/
+		if (CountryGlobal == hw_country_ver) {
+			if (hw_version_build < 2)
+				return "bd_k11gl.elf";
+			else
+				return "bd_k11gl_2.elf";
+		} else if (CountryIndia == hw_country_ver) {
+			if ((hw_version_build < 2) || ((hw_version_major == 0x22) && (hw_version_minor == 0)))
+				return "bd_k11gl.elf";
+			else
+				return "bd_k11in_2.elf";
+		} else {
+			if ((hw_version_build < 2) || ((hw_version_major == 2) && (hw_version_minor == 0)))
+				return "bd_k11.elf";
+			else
+				return "bd_k11_2.elf";
+		}
+	} else if (hw_platform_ver == HARDWARE_PROJECT_K8) {
+		return "bd_k8.elf";
+	} else if (plat_priv->chip_info.chip_id & CHIP_ID_GF_MASK) {
+		return NULL;
+	} else if (hw_platform_ver == HARDWARE_PROJECT_K3S) {
+		if (CountryIndia == hw_country_ver) {
+			return "bd_k3sin.elf";
+		} else {
+			return "bd_k3s.elf";
+		}
+	} else if (hw_platform_ver == HARDWARE_PROJECT_J18S) {
+		return "bd_j18s.elf";
+	}
+	return NULL;
+}
+#endif
+
 static int cnss_get_bdf_file_name(struct cnss_plat_data *plat_priv,
 				  u32 bdf_type, char *filename,
 				  u32 filename_len)
 {
 	char filename_tmp[MAX_FIRMWARE_NAME_LEN];
 	int ret = 0;
+#ifdef CONFIG_XIAOMI_WLAN_HWID
+	const char *xiaomi_bdf = cnss_xiaomi_bdf_name(plat_priv);
+#endif
 
 	switch (bdf_type) {
 	case CNSS_BDF_ELF:
@@ -895,6 +970,12 @@ static int cnss_get_bdf_file_name(struct cnss_plat_data *plat_priv,
 				    filename_tmp, filename_len);
 		/* Board ID will be equal or less than 0xFF in GF mask case */
 		} else if (plat_priv->board_info.board_id == 0xFF) {
+#ifdef CONFIG_XIAOMI_WLAN_HWID
+			if (xiaomi_bdf) {
+				strscpy(filename_tmp, xiaomi_bdf, sizeof(filename_tmp));
+				break;
+			}
+#endif
 			if (plat_priv->chip_info.chip_id & CHIP_ID_GF_MASK)
 				snprintf(filename_tmp, filename_len,
 					 ELF_BDF_FILE_NAME_GF);
@@ -942,6 +1023,12 @@ static int cnss_get_bdf_file_name(struct cnss_plat_data *plat_priv,
 		}
 		break;
 	case CNSS_BDF_REGDB:
+#ifdef CONFIG_XIAOMI_WLAN_HWID
+		if (get_hw_version_platform() != HARDWARE_PROJECT_UNKNOWN) {
+			strscpy(filename_tmp, "regdb_xiaomi.bin", sizeof(filename_tmp));
+			break;
+		}
+#endif
 		snprintf(filename_tmp, filename_len, REGDB_FILE_NAME);
 		break;
 	case CNSS_BDF_HDS:
@@ -4172,7 +4259,8 @@ int cnss_qmi_get_dms_mac(struct cnss_plat_data *plat_priv)
 	if (resp.resp.result != QMI_RESULT_SUCCESS_V01) {
 		cnss_pr_err("QMI_DMS_GET_MAC_ADDRESS_REQ_V01 failed, result: %d, err: %d\n",
 			    resp.resp.result, resp.resp.error);
-		ret = -resp.resp.result;
+		ret = resp.resp.error == DMS_MAC_NOT_PROVISIONED ?
+		      -resp.resp.result : -EAGAIN;
 		goto out;
 	}
 	if (!resp.mac_address_valid ||

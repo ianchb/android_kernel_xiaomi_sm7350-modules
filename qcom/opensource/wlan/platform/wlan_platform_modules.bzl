@@ -108,6 +108,10 @@ def _define_modules_for_target_variant(target, variant):
     else:
         kernel_build = "//msm-kernel:{}".format(tv)
 
+    xiaomi_hwid = target == "lahaina" and variant in ["perf", "consolidate"]
+    xiaomi_deps = ["//vendor/qcom/opensource/hwid:{}_hwid".format(tv)] if xiaomi_hwid else []
+    xiaomi_defines = ["CONFIG_XIAOMI_WLAN_HWID"] if xiaomi_hwid else []
+
     cnss2_enabled = 0
     plat_ipc_qmi_svc_enabled = 0
     icnss2_enabled = 0
@@ -187,6 +191,7 @@ def _define_modules_for_target_variant(target, variant):
             })
         ddk_module(
             name = "{}_cnss2".format(tv),
+            local_defines = xiaomi_defines,
             srcs = native.glob([
                 "cnss2/main.c",
                 "cnss2/bus.c",
@@ -221,7 +226,7 @@ def _define_modules_for_target_variant(target, variant):
             },
             out = "cnss2.ko",
             kernel_build = kernel_build,
-            deps = deps,
+            deps = deps + xiaomi_deps,
         )
 
     if icnss2_enabled:
