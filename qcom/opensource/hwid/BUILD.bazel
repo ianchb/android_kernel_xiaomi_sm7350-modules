@@ -1,0 +1,17 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_headers", "ddk_module")
+
+package(default_visibility = ["//visibility:public"])
+
+ddk_headers(
+    name = "hwid_headers",
+    hdrs = ["include/linux/hwid.h"],
+    includes = ["include"],
+)
+
+ddk_module(
+    name = "lahaina_perf_hwid",
+    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    srcs = ["hwid.c"],
+    hdrs = [":hwid_headers"],
+    out = "hwid.ko",
+)
