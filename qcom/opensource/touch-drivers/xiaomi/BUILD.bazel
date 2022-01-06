@@ -1,0 +1,17 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_headers", "ddk_module")
+
+package(default_visibility = ["//visibility:public"])
+
+ddk_headers(
+    name = "touch_headers",
+    hdrs = ["xiaomi_touch.h"],
+    includes = ["."],
+)
+
+ddk_module(
+    name = "lahaina_perf_xiaomi_touch",
+    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    srcs = ["xiaomi_touch.c"],
+    hdrs = [":touch_headers"],
+    out = "xiaomi_touch.ko",
+)
