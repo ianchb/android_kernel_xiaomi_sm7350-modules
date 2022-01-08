@@ -480,6 +480,7 @@ struct msm_roi_caps {
  *                           False in all other cases
  */
 struct msm_display_dsc_info {
+	u64 dsc_panel_id;
 	struct drm_dsc_config config;
 	u8 scr_rev;
 
