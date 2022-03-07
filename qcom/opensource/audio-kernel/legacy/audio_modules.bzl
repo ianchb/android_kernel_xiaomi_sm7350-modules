@@ -15,6 +15,16 @@ ASOC_CODECS_BOLERO_PATH = ASOC_CODECS_PATH + "/bolero"
 
 audio_modules = create_module_registry([":audio_headers"])
 # ------------------------------------ AUDIO MODULE DEFINITIONS ---------------------------------
+audio_modules.register(
+    name = "mius_iio",
+    path = ASOC_PATH + "/iio",
+    config_option = "CONFIG_MIUS_IIO",
+    srcs = [
+        "us_prox.c",
+        "kefifo_buf.c",
+    ],
+)
+
 # >>>> DSP MODULES <<<<
 audio_modules.register(
     name = "q6_dlkm",

@@ -11,6 +11,7 @@ def define_lahaina():
             "q6_notifier_dlkm",
             "apr_dlkm",
             "platform_dlkm",
+            "mius_iio",
             "native_dlkm",
             "adsp_loader_dlkm",
             "q6_pdr_dlkm",
@@ -40,6 +41,7 @@ def define_lahaina():
         ],
         config_options = [
             "CONFIG_SND_SOC_LAHAINA",
+            "CONFIG_MIUS_IIO",
             "CONFIG_SND_SOC_QDSP6V2",
             "CONFIG_QTI_PP",
             "CONFIG_SND_SOC_MSM_QDSP6V2_INTF",
