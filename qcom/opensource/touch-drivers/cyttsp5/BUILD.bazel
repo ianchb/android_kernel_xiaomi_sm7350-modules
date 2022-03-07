@@ -1,0 +1,37 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
+
+filegroup(
+    name = "headers",
+    srcs = glob(["*.h"]),
+)
+
+ddk_module(
+    name = "lahaina_perf_cyttsp5",
+    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    srcs = [
+        "cyttsp5_core.c",
+        "cyttsp5_devtree.c",
+        "cyttsp5_mt_common.c",
+        "cyttsp5_mtb.c",
+        "cyttsp5_platform.c",
+        ":headers",
+    ],
+    deps = [
+        "//soc-repo:all_headers",
+        "//soc-repo:lahaina_perf/drivers/soc/qcom/panel_event_notifier",
+    ],
+    local_defines = ["CONFIG_TOUCHSCREEN_CYPRESS_CYTTSP5_MODULE", "CONFIG_TOUCHSCREEN_CYPRESS_CYTTSP5_DEVICETREE_SUPPORT"],
+    out = "cyttsp5.ko",
+)
+
+[
+    ddk_module(
+        name = "lahaina_perf_cyttsp5_" + component,
+        kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+        srcs = ["cyttsp5_" + component + ".c", ":headers"],
+        deps = [":lahaina_perf_cyttsp5"],
+        local_defines = ["CONFIG_TOUCHSCREEN_CYPRESS_CYTTSP5_MODULE", "CONFIG_TOUCHSCREEN_CYPRESS_CYTTSP5_DEVICETREE_SUPPORT"],
+        out = "cyttsp5_" + component + ".ko",
+    )
+    for component in ["debug", "device_access", "i2c", "loader", "spi"]
+]
