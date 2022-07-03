@@ -5315,6 +5315,7 @@ end:
 
 void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 {
+	static bool first_run = true;
 	struct sde_encoder_virt *sde_enc;
 	struct sde_encoder_phys *phys;
 	struct sde_kms *sde_kms;
@@ -5367,6 +5368,14 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 	if (sde_enc->autorefresh_solver_disable &&
 			!_sde_encoder_is_autorefresh_enabled(sde_enc))
 		_sde_encoder_update_rsc_client(drm_enc, true);
+
+	/* Recover the primary panel if its first kickoff uses a non-60 Hz mode. */
+	if (sde_encoder_is_primary_display(drm_enc) && sde_enc->crtc &&
+	    sde_enc->cur_master && sde_enc->cur_master->connector &&
+	    cmpxchg(&first_run, true, false) &&
+	    drm_mode_vrefresh(&sde_enc->crtc->mode) != 60)
+		sde_connector_report_panel_dead(
+			to_sde_connector(sde_enc->cur_master->connector), true);
 
 	SDE_ATRACE_END("encoder_kickoff");
 }
