@@ -1,0 +1,12 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
+
+ddk_module(
+    name = "lahaina_perf_mi_thermal_interface",
+    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    srcs = ["mi_thermal_interface.c"],
+    deps = [
+        "//vendor/qcom/opensource/display-drivers:lahaina_perf_msm_drm",
+        "//vendor/qcom/opensource/display-drivers:linux_includes",
+    ],
+    out = "mi_thermal_interface.ko",
+)
