@@ -12,6 +12,9 @@
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/module.h>
+#ifdef CONFIG_XIAOMI_WLAN_HWID
+#include <linux/hwid.h>
+#endif
 #include <linux/kernel.h>
 #include <linux/etherdevice.h>
 #include <linux/seq_file.h>
@@ -947,7 +950,8 @@ int icnss_qmi_get_dms_mac(struct icnss_priv *priv)
 			icnss_pr_err("QMI_DMS_GET_MAC_ADDRESS_REQ_V01 failed, result: %d, err: %d\n",
 				     resp.resp.result, resp.resp.error);
 		}
-		ret = -resp.resp.result;
+		ret = resp.resp.error == DMS_MAC_NOT_PROVISIONED ?
+		      -resp.resp.result : -EAGAIN;
 		goto out;
 	}
 	if (!resp.mac_address_valid ||
@@ -1112,6 +1116,46 @@ void icnss_dms_deinit(struct icnss_priv *priv)
 	qmi_handle_release(&priv->qmi_dms);
 }
 
+#ifdef CONFIG_XIAOMI_WLAN_HWID
+static const char *icnss_xiaomi_bdf_name(void)
+{
+	u32 hw_platform_ver = get_hw_version_platform();
+	u32 hw_country_ver = get_hw_country_version();
+
+	if (hw_platform_ver == HARDWARE_PROJECT_K9D) {
+		if (CountryGlobal == hw_country_ver) {
+			return "bd_k9dgl.elf";
+		} else if (CountryIndia == hw_country_ver) {
+			return "bd_k9din.elf";
+		} else {
+			return "bd_k9d.elf";
+		}
+	} else if (hw_platform_ver == HARDWARE_PROJECT_K9B) {
+		return "bd_k9b.elf";
+	} else if (hw_platform_ver == HARDWARE_PROJECT_K9E) {
+		return "bd_k9e.elf";
+	} else if (hw_platform_ver == HARDWARE_PROJECT_L9) {
+		if (CountryGlobal == hw_country_ver) {
+			return "bd_l9gl.elf";
+		} else if (CountryIndia == hw_country_ver) {
+			return "bd_l9in.elf";
+		} else {
+			return "bd_l9.elf";
+		}
+	} else if (hw_platform_ver == HARDWARE_PROJECT_M20) {
+		if (CountryGlobal == hw_country_ver) {
+			return "bd_m20gl.elf";
+		} else if (CountryIndia == hw_country_ver) {
+			return "bd_m20in.elf";
+		} else {
+			return "bd_m20.elf";
+		}
+	} else {
+		return NULL;
+	}
+}
+#endif
+
 static int icnss_get_bdf_file_name(struct icnss_priv *priv,
 				   u32 bdf_type, char *filename,
 				   u32 filename_len)
@@ -1119,9 +1163,18 @@ static int icnss_get_bdf_file_name(struct icnss_priv *priv,
 	char filename_tmp[ICNSS_MAX_FILE_NAME];
 	char foundry_specific_filename[ICNSS_MAX_FILE_NAME];
 	int ret = 0;
+#ifdef CONFIG_XIAOMI_WLAN_HWID
+	const char *xiaomi_bdf = icnss_xiaomi_bdf_name();
+#endif
 
 	switch (bdf_type) {
 	case ICNSS_BDF_ELF:
+#ifdef CONFIG_XIAOMI_WLAN_HWID
+		if (priv->board_id == 0xFF && xiaomi_bdf) {
+			strscpy(filename_tmp, xiaomi_bdf, sizeof(filename_tmp));
+			break;
+		}
+#endif
 		if (priv->board_id == 0xFF)
 			snprintf(filename_tmp, filename_len, ELF_BDF_FILE_NAME);
 		else if (priv->board_id < 0xFF)
@@ -1165,6 +1218,12 @@ static int icnss_get_bdf_file_name(struct icnss_priv *priv,
 		}
 		break;
 	case ICNSS_BDF_REGDB:
+#ifdef CONFIG_XIAOMI_WLAN_HWID
+		if (get_hw_version_platform() != HARDWARE_PROJECT_UNKNOWN) {
+			strscpy(filename_tmp, "regdb_xiaomi.bin", sizeof(filename_tmp));
+			break;
+		}
+#endif
 		snprintf(filename_tmp, filename_len, REGDB_FILE_NAME);
 		break;
 	default:

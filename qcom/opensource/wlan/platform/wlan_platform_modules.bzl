@@ -253,6 +253,7 @@ def _define_modules_for_target_variant(target, variant):
 
         ddk_module(
             name = "{}_icnss2".format(tv),
+            local_defines = xiaomi_defines,
             srcs = native.glob([
                 "icnss2/main.c",
                 "icnss2/debug.c",
@@ -274,7 +275,7 @@ def _define_modules_for_target_variant(target, variant):
             },
             out = "icnss2.ko",
             kernel_build = kernel_build,
-            deps = deps + [
+            deps = deps + xiaomi_deps + [
                 ":{}_cnss_utils".format(tv),
                 ":{}_cnss_prealloc".format(tv),
                 ":{}_wlan_firmware_service".format(tv),
