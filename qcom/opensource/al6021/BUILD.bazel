@@ -1,0 +1,9 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
+
+ddk_module(
+    name = "lahaina_perf_al6021",
+    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    srcs = ["al6021.c", "al6021.h", "include/uapi/linux/ispv2_ioparam.h"],
+    includes = ["include"],
+    out = "al6021.ko",
+)
