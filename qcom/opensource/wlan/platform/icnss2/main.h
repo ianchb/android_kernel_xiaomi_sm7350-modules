@@ -776,6 +776,7 @@ struct icnss_priv {
 	unsigned long long smmu_fault_timestamp[SMMU_CB_MAX];
 	unsigned long device_config;
 	bool wpss_supported;
+	bool rproc_restart_level_notifier_registered;
 	u8 low_power_support;
 	bool is_rf_subtype_valid;
 	u32 rf_subtype;

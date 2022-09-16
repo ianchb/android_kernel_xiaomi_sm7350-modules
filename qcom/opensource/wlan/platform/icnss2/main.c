@@ -6511,9 +6511,22 @@ static void icnss_deinitialize_mem_pool(void)
 }
 #endif
 
-static void register_rproc_restart_level_notifier(void)
+static void register_rproc_restart_level_notifier(struct icnss_priv *priv)
 {
-	register_trace_android_vh_rproc_recovery_set(rproc_restart_level_notifier, NULL);
+	int ret;
+
+	if (of_property_read_bool(priv->pdev->dev.of_node,
+				  "qcom,disable-wpss-restart-level-notifier"))
+		return;
+
+	ret = register_trace_android_vh_rproc_recovery_set(rproc_restart_level_notifier,
+							 NULL);
+	if (ret) {
+		icnss_pr_err("Failed to register WPSS restart-level notifier: %d\n", ret);
+		return;
+	}
+
+	priv->rproc_restart_level_notifier_registered = true;
 }
 
 static void unregister_rproc_restart_level_notifier(void)
@@ -6852,7 +6865,7 @@ static int icnss_probe(struct platform_device *pdev)
 		icnss_aop_interface_init(priv);
 		set_bit(ICNSS_COLD_BOOT_CAL, &priv->state);
 		priv->bdf_download_support = true;
-		register_rproc_restart_level_notifier();
+		register_rproc_restart_level_notifier(priv);
 	}
 
 	if (priv->device_id == WCN7750_DEVICE_ID ||
@@ -6984,7 +6997,8 @@ static void icnss_remove(struct platform_device *pdev)
 	    priv->device_id == WCN6450_DEVICE_ID) {
 		icnss_genl_exit();
 		icnss_runtime_pm_deinit(priv);
-		unregister_rproc_restart_level_notifier();
+		if (priv->rproc_restart_level_notifier_registered)
+			unregister_rproc_restart_level_notifier();
 		complete_all(&priv->smp2p_soc_wake_wait);
 		icnss_destroy_ramdump_device(priv->m3_dump_phyareg);
 		icnss_destroy_ramdump_device(priv->m3_dump_phydbg);
