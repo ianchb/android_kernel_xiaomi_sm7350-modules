@@ -59,7 +59,6 @@
 #define MIN_TEST_TIME_MS			800
 
 #define ABS(val)			((val < 0)? -(val) : val)
-#define MAX(a, b)			((a > b)? a : b)
 #define DRV_TO_DRV_R(selfcode, V2)	(((selfcode) * 63 / (V2) - 1))
 #define SEN_TO_SEN_R(selfcode, V2)	(((selfcode) * 63 / (V2) - 1))
 #define SEN_TO_DRV_R(selfcode, V2)	(((selfcode) * 63 / (V2) - 1))
@@ -1742,7 +1741,7 @@ static ssize_t fs_write(const void* buf, size_t size, struct file* fp)
 
 #ifdef CONFIG_TOUCHSCREEN_QGKI_GOODIX
 	pos = fp->f_pos;
-	len = __kernel_write(fp, buf, size, &pos);
+	len = kernel_write(fp, buf, size, &pos);
 	fp->f_pos = pos;
 	return len;
 #else

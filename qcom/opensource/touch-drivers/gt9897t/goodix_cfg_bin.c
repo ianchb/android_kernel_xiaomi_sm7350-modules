@@ -108,7 +108,7 @@ static int goodix_read_cfg_bin(struct device *dev, struct goodix_cfg_bin *cfg_bi
 	int ret;
 
 	/*get cfg_bin_name*/
-	strlcpy(cfg_bin_name, cd->board_data.cfg_bin_name, sizeof(cfg_bin_name));
+	strscpy(cfg_bin_name, cd->board_data.cfg_bin_name, sizeof(cfg_bin_name));
 	ts_info("cfg_bin_name:%s", cfg_bin_name);
 
 	ret = request_firmware(&firmware, cfg_bin_name, dev);

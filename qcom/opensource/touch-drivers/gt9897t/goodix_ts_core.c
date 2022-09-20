@@ -20,6 +20,7 @@
 #include <linux/seq_file.h>
 #include <linux/uaccess.h>
 #include <linux/hwid.h>
+#include <linux/soc/qcom/panel_event_notifier.h>
 
 #if LINUX_VERSION_CODE > KERNEL_VERSION(2, 6, 38)
 #include <linux/input/mt.h>
@@ -34,7 +35,6 @@
 #define CORE_MODULE_PROB_SUCCESS		1
 #define CORE_MODULE_PROB_FAILED			-1
 #define CORE_MODULE_REMOVED				-2
-#define OLED_JUDGE_ID					(17+307)
 int core_module_prob_sate = CORE_MODULE_UNPROBED;
 struct goodix_module goodix_modules;
 struct goodix_ts_core *goodix_core_data;
@@ -942,11 +942,11 @@ static int rawdata_proc_open(struct inode *inode, struct file *file)
 	return single_open(file, rawdata_proc_show, NULL);
 }
 
-static const struct file_operations rawdata_proc_fops = {
-	.open = rawdata_proc_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release,
+static const struct proc_ops rawdata_proc_fops = {
+	.proc_open = rawdata_proc_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = single_release,
 };
 
 static void goodix_ts_procfs_init(void)
@@ -1793,6 +1793,7 @@ static int goodix_esd_notifier_callback(struct notifier_block *nb,
 	case NOTIFY_FWUPDATE_START:
 	case NOTIFY_SUSPEND:
 		goodix_core_data->hw_ops->palm_on(goodix_core_data, false);
+		fallthrough;
 	case NOTIFY_ESD_OFF:
 		goodix_ts_esd_off(ts_esd->ts_core);
 		break;
@@ -1803,6 +1804,7 @@ static int goodix_esd_notifier_callback(struct notifier_block *nb,
 			goodix_core_data->hw_ops->charger_on(goodix_core_data, true);
 		if (goodix_core_data->palm_status)
 			goodix_core_data->hw_ops->palm_on(goodix_core_data, true);
+		fallthrough;
 	case NOTIFY_ESD_ON:
 		goodix_ts_esd_on(ts_esd->ts_core);
 		break;
@@ -2037,36 +2039,25 @@ static void goodix_ts_suspend_work(struct work_struct *work)
  * goodix_ts_fb_notifier_callback - Framebuffer notifier callback
  * Called by kernel during framebuffer blanck/unblank phrase
  */
-int goodix_drm_state_chg_callback(struct notifier_block *self,
-	unsigned long event, void *data)
+static void goodix_panel_event(enum panel_event_notifier_tag tag,
+			       struct panel_event_notification *event, void *data)
 {
+	struct goodix_ts_core *core = data;
 
-	struct goodix_ts_core *core_data =
-		container_of(self, struct goodix_ts_core, notifier);
-	struct mi_disp_notifier *fb_event = data;
-	int blank;
+	if (!event || tag != PANEL_EVENT_NOTIFICATION_PRIMARY)
+		return;
 
-	if (fb_event && fb_event->data && core_data) {
-		blank = *(int *)(fb_event->data);
-		ts_info("notifier tp event:%d, code:%d.", event, blank);
-		flush_workqueue(core_data->event_wq);
-		if (event == MI_DISP_DPMS_EARLY_EVENT && (blank == MI_DISP_DPMS_POWERDOWN ||
-			blank == MI_DISP_DPMS_LP1 || blank == MI_DISP_DPMS_LP2)) {
-			ts_info("touchpanel suspend by %s", blank == MI_DISP_DPMS_POWERDOWN ? "blank" : "doze");
-			queue_work(core_data->event_wq, &core_data->suspend_work);
-		} else if (event == MI_DISP_DPMS_EVENT && blank == MI_DISP_DPMS_ON) {
-			ts_info("touchpanel resume");
-			queue_work(core_data->event_wq, &core_data->resume_work);
-		}
+	if ((event->notif_type == DRM_PANEL_EVENT_BLANK ||
+	     event->notif_type == DRM_PANEL_EVENT_BLANK_LP) &&
+	    event->notif_data.early_trigger) {
+		flush_workqueue(core->event_wq);
+		queue_work(core->event_wq, &core->suspend_work);
+	} else if (event->notif_type == DRM_PANEL_EVENT_UNBLANK &&
+		   !event->notif_data.early_trigger) {
+		flush_workqueue(core->event_wq);
+		queue_work(core->event_wq, &core->resume_work);
 	}
-
-	return 0;
 }
-
-static struct notifier_block goodix_noti_block = {
-	.notifier_call = goodix_drm_state_chg_callback,
-};
-
 
 #ifdef CONFIG_TOUCHSCREEN_QGKI_GOODIX
 static void goodix_charger_work(struct work_struct *work)
@@ -2583,16 +2574,21 @@ int goodix_ts_stage2_init(struct goodix_ts_core *cd)
 	cd->tp_pm_suspend = false;
 	init_completion(&cd->pm_resume_completion);
 	device_init_wakeup(&cd->pdev->dev, 1);
-	cd->notifier = goodix_noti_block;
-
-	if (mi_disp_register_client(&cd->notifier) < 0) {
-		ts_err("ERROR: register notifier failed!\n");
+	cd->panel_notifier = panel_event_notifier_register(
+		PANEL_EVENT_NOTIFICATION_PRIMARY,
+		PANEL_EVENT_NOTIFIER_CLIENT_PRIMARY_TOUCH, NULL,
+		goodix_panel_event, cd);
+	if (IS_ERR(cd->panel_notifier)) {
+		ts_err("panel notifier registration failed: %ld", PTR_ERR(cd->panel_notifier));
+		cd->panel_notifier = NULL;
 	}
 
 	cd->charger_notifier.notifier_call = goodix_ts_charger_notifier_callback;
 	ret = power_supply_reg_notifier(&cd->charger_notifier);
 	if (ret)
 		ts_err("Failed to register charger notifier client:%d", ret);
+	else
+		cd->charger_notifier_registered = true;
 
 	/* get ts lockdown info */
 	/*goodix_ts_get_lockdowninfo(cd);*/
@@ -2757,8 +2753,8 @@ static ssize_t goodix_lockdown_info_read(struct file *file, char __user *buf,
 	else
 		return cnt;
 }
-static const struct file_operations goodix_lockdown_info_ops = {
-	.read = goodix_lockdown_info_read,
+static const struct proc_ops goodix_lockdown_info_ops = {
+	.proc_read = goodix_lockdown_info_read,
 };
 
 static ssize_t goodix_fw_version_info_read(struct file *file, char __user *buf,
@@ -2775,10 +2771,10 @@ static ssize_t goodix_fw_version_info_read(struct file *file, char __user *buf,
 	if (hw_ops->read_version) {
 		ret = hw_ops->read_version(goodix_core_data, &chip_ver);
 		if (!ret) {
-			cnt = snprintf(&k_buf[0], PAGE_SIZE,
+			cnt = scnprintf(k_buf, sizeof(k_buf),
 				"patch_pid:%s\n",
 				chip_ver.patch_pid);
-			cnt += snprintf(&k_buf[cnt], PAGE_SIZE,
+			cnt += scnprintf(k_buf + cnt, sizeof(k_buf) - cnt,
 				"patch_vid:%02x%02x%02x%02x\n",
 				chip_ver.patch_vid[0], chip_ver.patch_vid[1],
 				chip_ver.patch_vid[2], chip_ver.patch_vid[3]);
@@ -2788,7 +2784,7 @@ static ssize_t goodix_fw_version_info_read(struct file *file, char __user *buf,
 	if (hw_ops->get_ic_info) {
 		ret = hw_ops->get_ic_info(goodix_core_data, &goodix_core_data->ic_info, false);
 		if (!ret) {
-			cnt += snprintf(&k_buf[cnt], PAGE_SIZE,
+			cnt += scnprintf(k_buf + cnt, sizeof(k_buf) - cnt,
 				"config_version:%x\n", goodix_core_data->ic_info.version.config_version);
 		}
 	}
@@ -2800,8 +2796,8 @@ static ssize_t goodix_fw_version_info_read(struct file *file, char __user *buf,
 	else
 		return cnt;
 }
-static const struct file_operations goodix_fw_version_info_ops = {
-	.read = goodix_fw_version_info_read,
+static const struct proc_ops goodix_fw_version_info_ops = {
+	.proc_read = goodix_fw_version_info_read,
 };
 
 static ssize_t goodix_selftest_read(struct file *file, char __user *buf,
@@ -2888,9 +2884,9 @@ out:
 
 	return retval;
 }
-static const struct file_operations goodix_selftest_ops = {
-	.read = goodix_selftest_read,
-	.write = goodix_selftest_write,
+static const struct proc_ops goodix_selftest_ops = {
+	.proc_read = goodix_selftest_read,
+	.proc_write = goodix_selftest_write,
 };
 
 #ifdef GOODIX_DEBUGFS_ENABLE
@@ -3131,20 +3127,23 @@ err_out:
 	return ret;
 }
 
-static int goodix_ts_remove(struct platform_device *pdev)
+static void goodix_ts_remove(struct platform_device *pdev)
 {
 	struct goodix_ts_core *core_data = platform_get_drvdata(pdev);
 	struct goodix_ts_hw_ops *hw_ops = core_data->hw_ops;
 	struct goodix_ts_esd *ts_esd = &core_data->ts_esd;
 
 	if (goodix_unregister_all_module())
-		return -EBUSY;
+		ts_err("cannot unregister all extensions");
 
 	goodix_ts_unregister_notifier(&core_data->ts_notifier);
 
 	if (core_data->init_stage >= CORE_INIT_STAGE2) {
 		hw_ops->irq_enable(core_data, false);
-		mi_disp_unregister_client(&core_data->notifier);
+		if (core_data->panel_notifier)
+			panel_event_notifier_unregister(core_data->panel_notifier);
+		if (core_data->charger_notifier_registered)
+			power_supply_unreg_notifier(&core_data->charger_notifier);
 		core_module_prob_sate = CORE_MODULE_REMOVED;
 		if (atomic_read(&core_data->ts_esd.esd_on))
 			goodix_ts_esd_off(core_data);
@@ -3161,8 +3160,6 @@ static int goodix_ts_remove(struct platform_device *pdev)
 		goodix_ts_debugfs_exit(core_data);
 #endif
 	}
-
-	return 0;
 }
 
 #ifdef CONFIG_PM
@@ -3195,23 +3192,16 @@ static int __init goodix_ts_core_init(void)
 {
 	int ret;
 
-	if (get_hw_version_platform() == HARDWARE_PROJECT_K9) {
-		gpio_direction_input(OLED_JUDGE_ID);
-		if (gpio_get_value(OLED_JUDGE_ID)) {
-			ts_err("TP is goodix");
-		} else {
-			ts_err("TP is focal");
-			return 0;
-		}
-	}
-
 	ts_info("Core layer init:%s", GOODIX_DRIVER_VERSION);
 	ret = goodix_bus_init();
 	if (ret) {
 		ts_err("failed add bus driver");
 		return ret;
 	}
-	return platform_driver_register(&goodix_ts_driver);
+	ret = platform_driver_register(&goodix_ts_driver);
+	if (ret)
+		goodix_bus_exit();
+	return ret;
 }
 
 static void __exit goodix_ts_core_exit(void)

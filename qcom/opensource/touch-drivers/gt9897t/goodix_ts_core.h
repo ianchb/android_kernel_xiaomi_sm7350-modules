@@ -5,7 +5,7 @@
 #include <linux/init.h>
 #include <linux/firmware.h>
 #include <linux/slab.h>
-#include <asm/unaligned.h>
+#include <linux/unaligned.h>
 #include <linux/vmalloc.h>
 #include <linux/kthread.h>
 #include <linux/delay.h>
@@ -19,13 +19,12 @@
 #include <linux/proc_fs.h>
 #include <linux/pm_wakeup.h>
 #include <linux/power_supply.h>
-#include "../xiaomi/xiaomi_touch.h"
+#include "xiaomi_touch.h"
 #ifdef CONFIG_OF
 #include <linux/of_gpio.h>
 #include <linux/regulator/consumer.h>
 #endif
 
-#include <drm/mi_disp_notifier.h>
 #include <linux/notifier.h>
 #include <linux/fb.h>
 
@@ -522,7 +521,8 @@ struct goodix_ts_core {
 	int power_status;
 	bool tp_pm_suspend;
 	struct completion pm_resume_completion;
-	struct notifier_block notifier;
+	void *panel_notifier;
+	bool charger_notifier_registered;
 };
 
 /* external module structures */

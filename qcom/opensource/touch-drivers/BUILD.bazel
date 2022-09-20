@@ -130,3 +130,10 @@ ddk_headers(
 
 load(":target.bzl", "define_touch_target")
 define_touch_target()
+
+ddk_headers(
+    name = "renoir_panel_headers",
+    hdrs = ["renoir-panel.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+)

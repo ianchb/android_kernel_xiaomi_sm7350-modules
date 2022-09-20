@@ -51,6 +51,7 @@
 #define FTS_SUSPEND_LEVEL 1     /* Early-suspend level */
 #endif
 #include "focaltech_core.h"
+#include "renoir-panel.h"
 
 #ifdef FTS_XIAOMI_TOUCHFEATURE
 #include "xiaomi_touch.h"
@@ -78,8 +79,6 @@
 #define DATA_CRC_EN                         0x20
 #define WRITE_CMD                           0x00
 #define READ_CMD                            (0x80 | DATA_CRC_EN)
-#define OLED_JUDGE_ID					(17+307)
-#define TS_TA_INT_ID					(10+307)
 #define HT_AFE_START						0x50
 #define HT_AFE_STOP							0x51
 
@@ -2544,6 +2543,10 @@ static int fts_ts_probe(struct spi_device *spi)
 	int ret = 0;
 	struct fts_ts_data *ts_data = NULL;
 
+	ret = renoir_touch_panel_matches(&spi->dev, false);
+	if (ret)
+		return ret;
+
 	FTS_INFO("Touch Screen(SPI BUS) driver prboe...");
 	spi->mode = SPI_MODE_0;
 	spi->max_speed_hz = 12000000;
@@ -2613,23 +2616,8 @@ static struct spi_driver fts_ts_driver = {
 static int __init fts_ts_init(void)
 {
 	int ret = 0;
-	int gpio_10;
-	int gpio_17;
 
 	FTS_FUNC_ENTER();
-
-	gpio_direction_input(OLED_JUDGE_ID);
-	gpio_17 = gpio_get_value(OLED_JUDGE_ID);
-	gpio_direction_input(TS_TA_INT_ID);
-	gpio_10 = gpio_get_value(TS_TA_INT_ID);
-	FTS_ERROR("panel_id_gpio_17 = %d\n",gpio_17);
-	FTS_ERROR("panel_id_gpio_10 = %d\n",gpio_10);
-	if(gpio_17){
-		FTS_ERROR("TP is goodix");
-		return 0;
-	}else{
-		FTS_ERROR("TP is focal");
-	}
 	ret = spi_register_driver(&fts_ts_driver);
 	if (ret != 0) {
 		FTS_ERROR("Focaltech touch screen driver init failed!");

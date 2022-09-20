@@ -7,6 +7,7 @@ ddk_module(
     hdrs = glob(["**/*.i"]),
     deps = [
         "//soc-repo:all_headers",
+        "//vendor/qcom/opensource/touch-drivers:renoir_panel_headers",
         "//soc-repo:lahaina_perf/drivers/soc/qcom/panel_event_notifier",
         "//vendor/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
     ],
