@@ -216,6 +216,12 @@ struct dsi_panel_ops {
 	int (*trigger_esd_attack)(struct dsi_panel *panel);
 };
 
+enum dsi_doze_mode_type {
+	DSI_DOZE_MODE_NOLP,
+	DSI_DOZE_MODE_LP_LBM,
+	DSI_DOZE_MODE_LP_HBM,
+};
+
 struct dsi_panel {
 	const char *name;
 	const char *type;
@@ -261,8 +267,6 @@ struct dsi_panel {
 	atomic_t esd_recovery_pending;
 
 	bool panel_initialized;
-	bool doze_enabled;
-	bool doze_requested;
 	bool te_using_watchdog_timer;
 	struct dsi_qsync_capabilities qsync_caps;
 	struct dsi_avr_capabilities avr_caps;
@@ -281,6 +285,10 @@ struct dsi_panel {
 	enum dsi_panel_physical_type panel_type;
 
 	struct dsi_panel_ops panel_ops;
+
+	enum dsi_doze_mode_type doze_mode_active;
+	enum dsi_doze_mode_type doze_mode_requested;
+	bool aod_nolp_command_enabled;
 
 	bool fod_hbm_enabled;
 	bool fod_hbm_requested;

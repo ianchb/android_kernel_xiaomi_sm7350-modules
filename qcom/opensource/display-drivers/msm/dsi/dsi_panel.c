@@ -634,28 +634,88 @@ error:
 	return rc;
 }
 
-static int dsi_panel_apply_doze_status(struct dsi_panel *panel)
+static int dsi_panel_update_doze(struct dsi_panel *panel)
 {
-	enum dsi_cmd_set_type command;
-	int rc;
+	int rc = 0;
 
-	if (panel->doze_requested == panel->doze_enabled ||
-	    panel->fod_hbm_enabled ||
-	    (panel->doze_requested && !panel->bl_config.allow_bl_update))
+	if (panel->doze_mode_active == panel->doze_mode_requested) {
+		DSI_INFO(
+			"[%s] active doze mode is equal to requested mode: %d\n",
+			panel->name, panel->doze_mode_active);
 		return 0;
+	}
 
-	command = panel->doze_requested ?
-		DSI_CMD_SET_MI_DOZE_HBM : DSI_CMD_SET_MI_DOZE_HBM_NOLP;
-	rc = dsi_panel_tx_cmd_set(panel, command);
+	if (panel->fod_hbm_enabled) {
+		DSI_INFO("[%s] fod hbm enabled, skipping doze set\n",
+			 panel->name);
+		return 0;
+	}
+
+	switch (panel->doze_mode_requested) {
+	case DSI_DOZE_MODE_NOLP:
+		if (panel->aod_nolp_command_enabled) {
+			switch (panel->doze_mode_active) {
+			case DSI_DOZE_MODE_NOLP:
+				break;
+			case DSI_DOZE_MODE_LP_LBM:
+				DSI_INFO("Leaving doze LBM");
+				rc = dsi_panel_tx_cmd_set(
+					panel, DSI_CMD_SET_MI_DOZE_LBM_NOLP);
+				if (rc)
+					DSI_ERR("[%s] failed to send DSI_CMD_SET_MI_DOZE_LBM_NOLP cmd, rc=%d\n",
+						panel->name, rc);
+				break;
+			case DSI_DOZE_MODE_LP_HBM:
+				DSI_INFO("Leaving doze HBM");
+				rc = dsi_panel_tx_cmd_set(
+					panel, DSI_CMD_SET_MI_DOZE_HBM_NOLP);
+				if (rc)
+					DSI_ERR("[%s] failed to send DSI_CMD_SET_MI_DOZE_HBM_NOLP cmd, rc=%d\n",
+						panel->name, rc);
+				break;
+			}
+		} else {
+			DSI_INFO("Leaving doze mode");
+			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
+			if (rc)
+				DSI_ERR("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n",
+					panel->name, rc);
+		}
+		break;
+	case DSI_DOZE_MODE_LP_LBM:
+		DSI_INFO("Entering doze LBM");
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_MI_DOZE_LBM);
+		if (rc)
+			DSI_ERR("[%s] failed to send DSI_CMD_SET_MI_DOZE_LBM cmd, rc=%d\n",
+				panel->name, rc);
+		break;
+	case DSI_DOZE_MODE_LP_HBM:
+		DSI_INFO("Entering doze HBM");
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_MI_DOZE_HBM);
+		if (rc)
+			DSI_ERR("[%s] failed to send DSI_CMD_SET_MI_DOZE_HBM cmd, rc=%d\n",
+				panel->name, rc);
+		break;
+	}
+
 	if (!rc)
-		panel->doze_enabled = panel->doze_requested;
+		panel->doze_mode_active = panel->doze_mode_requested;
+
 	return rc;
 }
 
-static int dsi_panel_set_doze_status(struct dsi_panel *panel, bool status)
-{
-	panel->doze_requested = status;
-	return dsi_panel_apply_doze_status(panel);
+static int dsi_panel_set_doze_status(struct dsi_panel *panel, bool status) {
+	panel->doze_mode_requested =
+		status ? ((panel->bl_config.real_bl_level > 100) ?
+				  DSI_DOZE_MODE_LP_HBM :
+				  DSI_DOZE_MODE_LP_LBM) :
+			 DSI_DOZE_MODE_NOLP;
+
+	if (!panel->bl_config.allow_bl_update) {
+		return 0;
+	}
+
+	return dsi_panel_update_doze(panel);
 }
 
 static int dsi_panel_update_cmd_reg51(struct dsi_panel *panel, enum dsi_cmd_set_type type,
@@ -722,7 +782,7 @@ static int dsi_panel_set_fod_hbm(struct dsi_panel *panel, bool status)
 	panel->fod_hbm_enabled = status;
 
 	if (status) {
-		if (panel->doze_enabled) {
+		if (panel->doze_mode_active != DSI_DOZE_MODE_NOLP) {
 			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_MI_LOCAL_HBM_HLPM_WHITE_1000NIT);
 			if (rc)
 				DSI_ERR("[%s] failed to send doze local hbm on cmd, rc=%d\n",
@@ -737,7 +797,7 @@ static int dsi_panel_set_fod_hbm(struct dsi_panel *panel, bool status)
 						panel->name, rc);
 		}
 	} else {
-		if (panel->doze_enabled) {
+		if (panel->doze_mode_active != DSI_DOZE_MODE_NOLP) {
 			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_MI_LOCAL_HBM_OFF_TO_HLPM);
 			if (rc)
 				DSI_ERR("[%s] failed to send doze local hbm off cmd, rc=%d\n",
@@ -815,12 +875,14 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 		rc = -ENOTSUPP;
 	}
 
-	if (!rc)
-		rc = dsi_panel_apply_doze_status(panel);
-	if (rc)
-		DSI_ERR("[%s] unable to apply doze on, rc=%d\n", panel->name, rc);
-
 	bl->real_bl_level = bl_lvl;
+
+	if (!rc)
+		rc = dsi_panel_set_doze_status(panel,
+			panel->doze_mode_requested != DSI_DOZE_MODE_NOLP);
+	if (rc)
+		DSI_ERR("[%s] unable to apply doze status, rc=%d\n",
+			panel->name, rc);
 
 	return rc;
 }
@@ -2065,6 +2127,8 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-qsync-off-commands",
 	"mi,mdss-dsi-doze-hbm-command",
 	"mi,mdss-dsi-doze-hbm-nolp-command",
+	"mi,mdss-dsi-doze-lbm-command",
+	"mi,mdss-dsi-doze-lbm-nolp-command",
 	"mi,mdss-dsi-local-hbm-normal-white-1000nit-command",
 	"mi,mdss-dsi-local-hbm-hlpm-white-1000nit-command",
 	"mi,mdss-dsi-local-hbm-off-to-normal-command",
@@ -2099,6 +2163,8 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-qsync-off-commands-state",
 	"mi,mdss-dsi-doze-hbm-command-state",
 	"mi,mdss-dsi-doze-hbm-nolp-command-state",
+	"mi,mdss-dsi-doze-lbm-command-state",
+	"mi,mdss-dsi-doze-lbm-nolp-command-state",
 	"mi,mdss-dsi-local-hbm-normal-white-1000nit-command-state",
 	"mi,mdss-dsi-local-hbm-hlpm-white-1000nit-command-state",
 	"mi,mdss-dsi-local-hbm-off-to-normal-command-state",
@@ -3798,6 +3864,16 @@ error:
 	return rc;
 }
 
+static int dsi_panel_parse_doze(struct dsi_panel *panel)
+{
+	struct dsi_parser_utils *utils = &panel->utils;
+
+	panel->aod_nolp_command_enabled =
+		utils->read_bool(utils->data, "mi,aod-nolp-command-enabled");
+
+	return 0;
+}
+
 static int dsi_panel_parse_fod(struct dsi_panel *panel)
 {
 	struct dsi_parser_utils *utils = &panel->utils;
@@ -4074,6 +4150,10 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 	rc = dsi_panel_parse_esd_config(panel);
 	if (rc)
 		DSI_DEBUG("failed to parse esd config, rc=%d\n", rc);
+
+	rc = dsi_panel_parse_doze(panel);
+	if (rc)
+		DSI_DEBUG("failed to parse doze, rc=%d", rc);
 
 	rc = dsi_panel_parse_fod(panel);
 	if (rc)
@@ -4790,12 +4870,14 @@ int dsi_panel_set_lp1(struct dsi_panel *panel)
 		panel->power_mode != SDE_MODE_DPMS_LP2)
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_IDLE);
-	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP1);
-	if (rc)
-		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP1 cmd, rc=%d\n",
-		       panel->name, rc);
+	if (!panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_MI_DOZE_HBM].count &&
+	    !panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_MI_DOZE_LBM].count)
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP1);
 	else
+
 		rc = dsi_panel_set_doze_status(panel, true);
+	if (rc)
+		DSI_ERR("[%s] unable to set doze on, rc=%d\n", panel->name, rc);
 exit:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -4814,12 +4896,13 @@ int dsi_panel_set_lp2(struct dsi_panel *panel)
 	if (!panel->panel_initialized)
 		goto exit;
 
-	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP2);
-	if (rc)
-		DSI_ERR("[%s] failed to send DSI_CMD_SET_LP2 cmd, rc=%d\n",
-		       panel->name, rc);
+	if (!panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_MI_DOZE_HBM].count &&
+	    !panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_MI_DOZE_LBM].count)
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_LP2);
 	else
-		rc = dsi_panel_set_doze_status(panel, true);
+	rc = dsi_panel_set_doze_status(panel, true);
+	if (rc)
+		DSI_ERR("[%s] unable to set doze on, rc=%d\n", panel->name, rc);
 exit:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -4846,12 +4929,14 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 	     panel->power_mode == SDE_MODE_DPMS_LP2))
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_NORMAL);
-	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
-	if (rc)
-		DSI_ERR("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n",
-		       panel->name, rc);
+
+	if (panel->doze_mode_active == DSI_DOZE_MODE_NOLP)
+		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
 	else
 		rc = dsi_panel_set_doze_status(panel, false);
+	if (rc)
+		DSI_ERR("[%s] unable to set doze off, rc=%d\n", panel->name, rc);
+
 exit:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
@@ -5293,9 +5378,9 @@ int dsi_panel_disable(struct dsi_panel *panel)
 		}
 	}
 	panel->panel_initialized = false;
-	panel->doze_enabled = false;
-	panel->doze_requested = false;
 	panel->power_mode = SDE_MODE_DPMS_OFF;
+	panel->doze_mode_active = DSI_DOZE_MODE_NOLP;
+	panel->doze_mode_requested = DSI_DOZE_MODE_NOLP;
 
 	mutex_unlock(&panel->panel_lock);
 	return rc;
