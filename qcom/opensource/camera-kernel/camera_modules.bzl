@@ -300,6 +300,9 @@ def _define_module(target, variant):
         local_defines = select({
             "//build/kernel/kleaf:socrepo_true": ["CONFIG_TARGET_SYNX_ENABLE"],
             "//build/kernel/kleaf:socrepo_false": [],
+        }) + select({
+            ":haydn": ["TARGET_PRODUCT_HAYDN=1"],
+            "//conditions:default": [],
         }),
         deps = base_deps + sun_deps + deps + select({
             "//build/kernel/kleaf:socrepo_true": [

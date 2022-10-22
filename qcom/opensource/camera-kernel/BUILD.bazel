@@ -164,3 +164,8 @@ config_setting(
     name = "malabar",
     flag_values = {":project_name": "malabar"},
 )
+
+config_setting(
+    name = "haydn",
+    flag_values = {":project_name": "haydn"},
+)
