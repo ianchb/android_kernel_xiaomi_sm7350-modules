@@ -1,0 +1,14 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
+
+ddk_module(
+    name = "lahaina_perf_focaltech_3658u",
+    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    srcs = glob(["**/*.c", "**/*.h"]),
+    hdrs = glob(["**/*.i"]),
+    deps = [
+        "//soc-repo:all_headers",
+        "//soc-repo:lahaina_perf/drivers/soc/qcom/panel_event_notifier",
+        "//vendor/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
+    ],
+    out = "focaltech_touch.ko",
+)
