@@ -3013,7 +3013,7 @@ static int dsi_panel_parse_dsc_params(struct dsi_display_mode *mode,
 	priv_info->dsc.config.slice_count = DIV_ROUND_UP(intf_width,
 		priv_info->dsc.config.slice_width);
 
-	rc = sde_dsc_populate_dsc_config(&priv_info->dsc.config,
+	rc = sde_dsc_populate_dsc_config(&priv_info->dsc,
 			priv_info->dsc.scr_rev);
 	if (rc) {
 		DSI_DEBUG("failed populating dsc params\n");
