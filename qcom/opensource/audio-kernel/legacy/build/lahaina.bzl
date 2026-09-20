@@ -7,6 +7,7 @@ def define_lahaina():
         variants = ["consolidate", "perf"],
         registry = audio_modules,
         modules = [
+            "mmhardware_sysfs_dlkm",
             "q6_dlkm",
             "q6_notifier_dlkm",
             "apr_dlkm",

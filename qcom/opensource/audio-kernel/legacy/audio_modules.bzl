@@ -27,6 +27,13 @@ audio_modules.register(
 
 # >>>> DSP MODULES <<<<
 audio_modules.register(
+    name = "mmhardware_sysfs_dlkm",
+    path = DSP_PATH,
+    config_option = "CONFIG_MMHARDWARE_DETECTION",
+    srcs = ["mmhardware_sysfs.c"],
+)
+
+audio_modules.register(
     name = "q6_dlkm",
     path = DSP_PATH,
     conditional_srcs = {
@@ -550,6 +557,7 @@ audio_modules.register(
             ":%b_wcd_core_dlkm",
             ":%b_swr_dlkm",
             ":%b_wcd938x_slave_dlkm",
+            ":%b_mmhardware_sysfs_dlkm",
            ],
 )
 audio_modules.register(
