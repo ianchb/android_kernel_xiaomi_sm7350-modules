@@ -45,7 +45,7 @@
 #include "codecs/bolero/wsa-macro.h"
 #include "lahaina-port-config.h"
 #include "msm_dailink.h"
-#include <trace/hooks/sound.h>
+#include "msm_common.h"
 #include <soc/qcom/socinfo.h>
 
 #define DRV_NAME "lahaina-asoc-snd"
@@ -3809,7 +3809,7 @@ static int msm_bt_sample_rate_tx_put(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
-static int usbhs_direction_get(struct snd_kcontrol *kcontrol,
+static int __maybe_unused usbhs_direction_get(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
 	if (wcd_mbhc_cfg.flip_switch)
@@ -6434,7 +6434,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 				SND_SOC_DPCM_TRIGGER_POST},
-		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
+
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(pri_tdm_tx_0_hostless),
@@ -6460,7 +6460,7 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 				SND_SOC_DPCM_TRIGGER_POST},
-		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
+
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(pri_mi2s_tx_hostless),
@@ -6643,7 +6643,7 @@ static struct snd_soc_dai_link msm_common_ultrasound_dai_links[] = {
 		.dpcm_playback = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
-		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
+
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(ultrasound_rx_hostless),
@@ -6656,7 +6656,7 @@ static struct snd_soc_dai_link msm_common_ultrasound_dai_links[] = {
 		.dpcm_capture = 1,
 		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
 			SND_SOC_DPCM_TRIGGER_POST},
-		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
+
 		.ignore_suspend = 1,
 		SND_SOC_DAILINK_REG(ultrasound_tx_hostless),
 	},
@@ -7844,6 +7844,7 @@ static int msm_snd_card_late_probe(struct snd_soc_card *card)
 	struct snd_soc_component *component = NULL;
 	const char *be_dl_name = LPASS_BE_RX_CDC_DMA_RX_0;
 	struct snd_soc_pcm_runtime *rtd;
+	struct snd_soc_dai_link *dai_link;
 	struct msm_asoc_mach_data *pdata;
 	int ret = 0;
 	void *mbhc_calibration;
@@ -7856,7 +7857,14 @@ static int msm_snd_card_late_probe(struct snd_soc_card *card)
 	if (pdata->wcd_disabled)
 		return 0;
 
-	rtd = snd_soc_get_pcm_runtime(card, be_dl_name);
+	rtd = NULL;
+	for_each_card_prelinks(card, ret, dai_link) {
+		if (!strcmp(dai_link->name, be_dl_name)) {
+			rtd = snd_soc_get_pcm_runtime(card, dai_link);
+			break;
+		}
+	}
+	ret = 0;
 	if (!rtd) {
 		dev_err(card->dev,
 			"%s: snd_soc_get_pcm_runtime for %s failed!\n",
@@ -7909,6 +7917,7 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev, int w
 	u32 wcn_btfm_intf = 0;
 	const struct of_device_id *match;
 	int is_dev_mars = 0;
+	int i;
 
 	match = of_match_node(lahaina_asoc_machine_of_match, dev->of_node);
 	if (!match) {
@@ -8621,33 +8630,6 @@ void msm_common_set_pdata(struct snd_soc_card *card,
 	pdata->common_pdata = common_pdata;
 }
 
-static void qcom_check_hostless(void *data, struct snd_pcm_substream *substream, bool *no_buffer)
-{
-	if (!substream || !substream->pcm) return;
-
-	struct snd_soc_pcm_runtime *rtd = substream->private_data;
-
-	if (!rtd)
-		return;
-
-	if (rtd->dai_link->id == MSM_FRONTEND_DAI_VOICEMMODE1 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_VOICEMMODE2 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM1 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM2 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM3 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM4 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM5 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM6 ||
-		rtd->dai_link->id == MSM_FRONTEND_DAI_LSM7) {
-		pr_debug("%s Enable hostless/no_buffer for stream %s\n", __func__, rtd->dai_link->stream_name);
-		*no_buffer = true;
-	}
-	else if (!strcmp(rtd->dai_link->stream_name, "Secondary MI2S_TX Hostless Capture")) {
-		pr_debug("%s Enable hostless/no_buffer for stream %s\n", __func__, rtd->dai_link->stream_name);
-		*no_buffer = true;
-	}
-}
-
 static int msm_asoc_machine_probe(struct platform_device *pdev)
 {
 	struct snd_soc_card *card = NULL;
@@ -8878,7 +8860,6 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	dev_err(&pdev->dev, "%s: setting snd_card to ONLINE\n", __func__);
 	snd_card_set_card_status(SND_CARD_STATUS_ONLINE);
 
-	register_trace_android_vh_snd_pcm_check_no_buffer(qcom_check_hostless, NULL);
 
 	return 0;
 err:
@@ -8906,7 +8887,7 @@ static int msm_asoc_machine_remove(struct platform_device *pdev)
 	msm_audio_remove_qos_request();
 	snd_event_master_deregister(&pdev->dev);
 	snd_soc_unregister_card(card);
-	unregister_trace_android_vh_snd_pcm_check_no_buffer(qcom_check_hostless, NULL);
+
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 10, 0)
 	return 0;

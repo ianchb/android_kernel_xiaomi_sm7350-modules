@@ -22,7 +22,7 @@ struct voice_sound_model {
 	dma_addr_t  phys;
 	void  *data;
 	size_t  size; /* size of buffer */
-	struct dma_buf  *dma_buf;
+	void *dma_buf;
 	uint32_t  mem_map_handle;
 };
 

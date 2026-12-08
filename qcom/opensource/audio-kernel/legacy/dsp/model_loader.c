@@ -15,8 +15,7 @@
 #include <dsp/msm_audio_ion.h>
 
 struct qdsp_data_state g_qdsp_data_state;
-struct afe_audio_client  *g_client = NULL;
-struct voice_sound_model g_sm = {0};
+static DEFINE_MUTEX(voice_model_lock);
 
 
 int voice_snd_model_buf_free(struct afe_audio_client *client, struct voice_sound_model *sm)
@@ -24,9 +23,6 @@ int voice_snd_model_buf_free(struct afe_audio_client *client, struct voice_sound
 	int rc = 0;
 
 	mutex_lock(&client->cmd_lock);
-	pr_debug("%s: endter\n",__func__);
-	if (NULL == sm || NULL == client)
-		return -EFAULT;
 
 	if (sm->mem_map_handle != 0) {
 		rc = afe_cmd_memory_unmap(client->mem_map_handle);
@@ -64,11 +60,6 @@ int voice_snd_model_buf_alloc(struct afe_audio_client *client,  struct voice_sou
 
 	mutex_lock(&client->cmd_lock);
 
-	pr_debug("%s: enter\n",__func__);
-
-	if (NULL == sm || NULL == client)
-		return -EFAULT;
-
 	if (!sm->data) {
 		sm->size = len;
 		total_mem = PAGE_ALIGN(len);
@@ -93,7 +84,7 @@ int voice_snd_model_buf_alloc(struct afe_audio_client *client,  struct voice_sou
 		goto fail;
 	}
 	sm->mem_map_handle = client->mem_map_handle;
-	pr_debug(" mamp handle %x, address  %x\n",sm->mem_map_handle, sm->phys);
+	pr_debug("mapped voice model handle %#x\n", sm->mem_map_handle);
 	mutex_unlock(&client->cmd_lock);
 
 	return rc;
@@ -134,30 +125,38 @@ int qdsp_voice_model_data_get(struct snd_kcontrol *kcontrol,
         return 0;
 }
 
-int qdsp_voice_model_data_put(struct snd_kcontrol *kcontrol,
-                                  struct snd_ctl_elem_value *ucontrol) {
-        struct model_info  info;
+static int qdsp_voice_model_data_put(struct snd_kcontrol *kcontrol,
+				     struct snd_ctl_elem_value *ucontrol)
+{
+	struct voice_sound_model model = {};
+	struct afe_audio_client *client;
+	struct model_info info;
+	int ret, cleanup_ret;
 
-	memcpy(&info, (struct model_info*)ucontrol->value.bytes.data, sizeof(struct model_info));
-        pr_debug("%s: data ptr is %x, data len is %d\n", __func__,info.data, info.len);
+	memcpy(&info, ucontrol->value.bytes.data, sizeof(info));
+	if (!info.data || !info.len || PAGE_ALIGN((size_t)info.len) > U32_MAX)
+		return -EINVAL;
 
-	if (!g_client)
-		g_client = q6afe_audio_client_alloc(NULL);
-	if (!g_client) {
-		pr_debug("%s: Could not allocate memory\n", __func__);
-		return -ENOMEM;
+	mutex_lock(&voice_model_lock);
+	client = q6afe_audio_client_alloc(NULL);
+	if (!client) {
+		ret = -ENOMEM;
+		goto unlock;
 	}
 
-        voice_snd_model_buf_alloc(g_client, &g_sm, info.len);
-        voice_send_snd_model(&info, g_client, &g_sm);
-	voice_snd_model_buf_free(g_client, &g_sm);
+	ret = voice_snd_model_buf_alloc(client, &model, info.len);
+	if (ret)
+		goto free_client;
+	ret = voice_send_snd_model(&info, client, &model);
+	cleanup_ret = voice_snd_model_buf_free(client, &model);
+	if (!ret)
+		ret = cleanup_ret;
 
-	if (g_client) {
-		q6afe_audio_client_free(g_client);
-		g_client = NULL;
-	}
-
-        return 0;
+free_client:
+	q6afe_audio_client_free(client);
+unlock:
+	mutex_unlock(&voice_model_lock);
+	return ret;
 }
 
 static const struct snd_kcontrol_new qdsp_send_data_mixer_controls[] = {

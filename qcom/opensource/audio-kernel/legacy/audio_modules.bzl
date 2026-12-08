@@ -46,6 +46,7 @@ audio_modules.register(
             "q6lsm.c",
             "adsp_err.c",
             "msm_audio_ion.c",
+            "model_loader.c",
         ],
         "CONFIG_SND_SOC_MSM_QDSP6V2_VM": [
             "msm-audio-event-notify.c",

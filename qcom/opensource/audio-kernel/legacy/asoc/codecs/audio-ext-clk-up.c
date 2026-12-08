@@ -18,7 +18,7 @@
 #include <linux/version.h>
 #include <dsp/q6afe-v2.h>
 #include "audio-ext-clk-up.h"
-#include <soc/qcom/subsystem_restart.h>
+#include <linux/remoteproc.h>
 
 enum {
 	AUDIO_EXT_CLK_PMI,
@@ -151,14 +151,31 @@ static u8 audio_ext_clk_get_parent(struct clk_hw *hw)
 		return 0;
 }
 
+static void lpass_restart_on_timeout(struct device *dev, int err)
+{
+	struct device_node *node;
+	struct rproc *adsp;
+
+	if (err != -ETIMEDOUT)
+		return;
+
+	node = of_parse_phandle(dev->of_node, "qcom,adsp-remoteproc", 0);
+	if (!node)
+		return;
+	adsp = rproc_get_by_phandle(node->phandle);
+	of_node_put(node);
+	if (!adsp)
+		return;
+
+	rproc_report_crash(adsp, RPROC_FATAL_ERROR);
+	rproc_put(adsp);
+}
+
 static int lpass_hw_vote_prepare(struct clk_hw *hw)
 {
 	struct audio_ext_clk_priv *clk_priv = to_audio_clk(hw);
 	int ret;
 	static DEFINE_RATELIMIT_STATE(rtl, 1 * HZ, 1);
-	struct subsys_device *adsp_dev = NULL;
-
-	adsp_dev = find_subsys_device("adsp");
 	if (clk_priv->clk_src == AUDIO_EXT_CLK_LPASS_CORE_HW_VOTE)  {
 		pr_debug("%s: vote for %d clock\n",
 			__func__, clk_priv->clk_src);
@@ -168,9 +185,7 @@ static int lpass_hw_vote_prepare(struct clk_hw *hw)
 		if (ret < 0) {
 			pr_err("%s lpass core hw vote failed %d\n",
 				__func__, ret);
-			if (ret == -110 && adsp_dev != NULL) {
-				subsystem_restart_dev(adsp_dev);
-			}
+			lpass_restart_on_timeout(clk_priv->dev, ret);
 			return ret;
 		}
 	}
@@ -196,9 +211,6 @@ static void lpass_hw_vote_unprepare(struct clk_hw *hw)
 {
 	struct audio_ext_clk_priv *clk_priv = to_audio_clk(hw);
 	int ret = 0;
-	struct subsys_device *adsp_dev = NULL;
-
-	adsp_dev = find_subsys_device("adsp");
 	if (clk_priv->clk_src == AUDIO_EXT_CLK_LPASS_CORE_HW_VOTE) {
 		pr_debug("%s: unvote for %d clock\n",
 			__func__, clk_priv->clk_src);
@@ -206,9 +218,7 @@ static void lpass_hw_vote_unprepare(struct clk_hw *hw)
 			AFE_LPASS_CORE_HW_MACRO_BLOCK,
 			clk_priv->lpass_core_hwvote_client_handle);
 		if (ret < 0) {
-			if (ret == -110 && adsp_dev != NULL) {
-				subsystem_restart_dev(adsp_dev);
-			}
+			lpass_restart_on_timeout(clk_priv->dev, ret);
 			pr_err("%s lpass core hw vote failed %d\n",
 				__func__, ret);
 		}
@@ -533,6 +543,7 @@ static int audio_ref_clk_probe(struct platform_device *pdev)
 	clk_priv = devm_kzalloc(&pdev->dev, sizeof(*clk_priv), GFP_KERNEL);
 	if (!clk_priv)
 		return -ENOMEM;
+	clk_priv->dev = &pdev->dev;
 
 	ret = of_property_read_u32(pdev->dev.of_node,
 			"qcom,codec-ext-clk-src",

@@ -2725,7 +2725,6 @@ static int wcd938x_rx_hph_mode_put(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
-#if 0
 static int wcd938x_ear_pa_gain_get(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
@@ -2767,7 +2766,6 @@ static int wcd938x_ear_pa_gain_put(struct snd_kcontrol *kcontrol,
 
 	return 0;
 }
-#endif
 
 /* wcd938x_codec_get_dev_num - returns swr device number
  * @component: Codec instance

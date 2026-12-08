@@ -51,6 +51,19 @@ struct fe_dai_stream_aif_name {
 
 
 static struct fe_dai_stream_aif_name fe_dai_stream_aif_names[] = {
+#if defined (CONFIG_TARGET_PRODUCT_CETUS)
+	{ "ULTRAOUND_HOSTLESS Playback", "RX1_CDC_DMA_DL_US" },
+#elif defined (CONFIG_TARGET_PRODUCT_RENOIR)
+	{ "ULTRAOUND_HOSTLESS Playback", "TERT_MI2S_DL_HL" },
+#elif defined(CONFIG_TARGET_PRODUCT_LISA) || defined(CONFIG_TARGET_PRODUCT_MONA) || defined(CONFIG_TARGET_PRODUCT_ZIJIN)
+	{ "ULTRAOUND_HOSTLESS Playback", "PRI_TDM_RX_1_DL_US" },
+#elif defined(CONFIG_TARGET_PRODUCT_TAOYAO)
+	{ "ULTRAOUND_HOSTLESS Playback", "PRI_MI2S_DL_HL" },
+#else
+	{ "ULTRAOUND_HOSTLESS Playback", "TERT_TDM_RX_1_DL_US" },
+#endif
+	{ "ULTRAOUND_HOSTLESS Capture", "TX4_CDC_DMA_UL_US" },
+	{ "Tertiary TDM1 Hostless Playback", "TERT_TDM_RX_1_DL_HL" },
 	{"MultiMedia1 Playback",               "MM_DL1"},
 	{"MultiMedia1 Capture",                "MM_UL1"},
 	{"MultiMedia2 Playback",               "MM_DL2"},
@@ -759,17 +772,6 @@ static struct snd_soc_dai_driver msm_fe_dais[] = {
 	{
 		.playback = {
 			.stream_name = "ULTRAOUND_HOSTLESS Playback",
-#if defined (CONFIG_TARGET_PRODUCT_CETUS)
-			.aif_name = "RX1_CDC_DMA_DL_US",
-#elif defined (CONFIG_TARGET_PRODUCT_RENOIR)
-			.aif_name = "TERT_MI2S_DL_HL",
-#elif defined(CONFIG_TARGET_PRODUCT_LISA) || defined(CONFIG_TARGET_PRODUCT_MONA) || defined(CONFIG_TARGET_PRODUCT_ZIJIN)
-			.aif_name = "PRI_TDM_RX_1_DL_US",
-#elif defined(CONFIG_TARGET_PRODUCT_TAOYAO)
-			.aif_name = "PRI_MI2S_DL_HL",
-#else
-			.aif_name = "TERT_TDM_RX_1_DL_US",
-#endif
 			.rates = SNDRV_PCM_RATE_8000 | SNDRV_PCM_RATE_11025 |
 				SNDRV_PCM_RATE_16000 | SNDRV_PCM_RATE_22050 |
 				SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_44100 |
@@ -787,12 +789,12 @@ static struct snd_soc_dai_driver msm_fe_dais[] = {
 		},
 		.ops = &msm_fe_dai_ops,
 		.name = "ULTRASOUND_HOSTLESS_USRX",
-		.probe = fe_dai_probe,
+
 	},
 	{
 		.capture = {
 			.stream_name = "ULTRAOUND_HOSTLESS Capture",
-			.aif_name = "TX4_CDC_DMA_UL_US",
+
 			.rates = SNDRV_PCM_RATE_8000 | SNDRV_PCM_RATE_11025 |
 				SNDRV_PCM_RATE_16000 | SNDRV_PCM_RATE_22050 |
 				SNDRV_PCM_RATE_32000 | SNDRV_PCM_RATE_44100 |
@@ -810,7 +812,7 @@ static struct snd_soc_dai_driver msm_fe_dais[] = {
 		},
 		.ops = &msm_fe_dai_ops,
 		.name = "ULTRASOUND_HOSTLESS_USTX",
-		.probe = fe_dai_probe,
+
 	},
 	{
 		.capture = {
@@ -1767,7 +1769,7 @@ static struct snd_soc_dai_driver msm_fe_dais[] = {
 	{
 		.playback = {
 			.stream_name = "Tertiary TDM1 Hostless Playback",
-			.aif_name = "TERT_TDM_RX_1_DL_HL",
+
 			.rates = SNDRV_PCM_RATE_8000_96000,
 			.formats = (SNDRV_PCM_FMTBIT_S16_LE |
 				    SNDRV_PCM_FMTBIT_S24_LE),

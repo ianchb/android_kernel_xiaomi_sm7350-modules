@@ -140,13 +140,12 @@ static int afe_loopback_tx_port_id = -1;
 static struct msm_pcm_channel_mixer ec_ref_chmix_cfg[MSM_FRONTEND_DAI_MAX];
 static struct msm_ec_ref_port_cfg ec_ref_port_cfg;
 
-static int32_t mclk_cfg_be_idx;
-static int32_t mclk_cfg_src_id;
-static uint32_t mclk_cfg_freq;
 
 #ifdef CONFIG_MSM_CSPL
 extern void msm_crus_pb_add_controls(struct snd_soc_component *platform);
 extern void msm_crus_pb_set_copp_idx(int port_id, int copp_idx);
+#else
+static inline void msm_crus_pb_set_copp_idx(int port_id, int copp_idx) {}
 #endif
 #define WEIGHT_0_DB 0x4000
 /* all the FEs which can support channel mixer */
@@ -34850,6 +34849,7 @@ static const struct snd_soc_dapm_widget msm_qdsp6_widgets_mi2s[] = {
 	SND_SOC_DAPM_MIXER("INT4_MI2S_RX Port Mixer", SND_SOC_NOPM, 0, 0,
 	int4_mi2s_rx_port_mixer_controls,
 	ARRAY_SIZE(int4_mi2s_rx_port_mixer_controls)),
+#endif
 #if defined(CONFIG_SND_SOC_TFA9874_DAVI_I2S)
 	SND_SOC_DAPM_MUX(PLATFORM_RX_VI_FB_MUX_NAME, SND_SOC_NOPM, 0, 0,
 #else
@@ -44478,6 +44478,7 @@ static int msm_routing_probe(struct snd_soc_component *component)
 
 	snd_soc_add_component_controls(component, app_type_cfg_controls,
 				      ARRAY_SIZE(app_type_cfg_controls));
+#endif
 #ifndef CONFIG_SA410M_DISABLE
 	snd_soc_add_component_controls(component, lsm_app_type_cfg_controls,
 				      ARRAY_SIZE(lsm_app_type_cfg_controls));

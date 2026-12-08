@@ -644,12 +644,12 @@ static void tx_macro_hs_unmute_dwork(struct work_struct *work)
 	delayed_work = to_delayed_work(work);
 	tx_priv = container_of(delayed_work, struct tx_macro_priv, tx_hs_unmute_dwork);
 	component = tx_priv->component;
-	reg_val = snd_soc_component_read32(component, reg);
+	reg_val = snd_soc_component_read(component, reg);
 	dev_info(tx_priv->dev, "%s: the reg(%#x) value before unmute is: %#x , reg_before_mute %#x \n",
 				__func__, reg, reg_val, tx_priv->reg_before_mute);
 	snd_soc_component_update_bits(component, reg,
 			0xff, tx_priv->reg_before_mute);
-	reg_val = snd_soc_component_read32(component, reg);
+	reg_val = snd_soc_component_read(component, reg);
 	dev_info(tx_priv->dev, "%s: the reg(%#x) value after unmute is: %#x \n", __func__, reg, reg_val);
 }
 
@@ -1201,11 +1201,11 @@ void bolero_tx_macro_mute_hs(void)
 		return;
 	}
 
-	g_tx_priv->reg_before_mute = snd_soc_component_read32(component, reg);
+	g_tx_priv->reg_before_mute = snd_soc_component_read(component, reg);
 	dev_info(component->dev, "%s: the reg(%#x) value before mute is: %#x \n",
 			__func__, reg, g_tx_priv->reg_before_mute);
 	snd_soc_component_update_bits(component, reg, mask, val);
-	reg_val = snd_soc_component_read32(component, reg);
+	reg_val = snd_soc_component_read(component, reg);
 	dev_info(component->dev, "%s: the reg(%#x) value after mute is: %#x \n",
 			__func__, reg, reg_val);
 	schedule_delayed_work(&g_tx_priv->tx_hs_unmute_dwork,
