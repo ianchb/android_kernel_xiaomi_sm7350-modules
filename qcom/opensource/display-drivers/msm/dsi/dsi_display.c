@@ -5712,12 +5712,9 @@ int dsi_display_get_fps(struct dsi_display *display, u32 *fps)
 static ssize_t dynamic_fps_show(struct device *dev, struct device_attribute *attr,
 				 char *buf)
 {
-	struct dsi_display *display;
+	struct dsi_display *display = dev_get_drvdata(dev);
 	u32 fps = 0;
 	int rc = 0;
-
-	struct platform_device *pdev = to_platform_device(dev);
-	display = platform_get_drvdata(pdev);
 
 	if (!display) {
 		DSI_ERR("Invalid display\n");
@@ -5740,26 +5737,55 @@ static struct attribute *mi_display_attrs[] = {
 };
 ATTRIBUTE_GROUPS(mi_display);
 
-void dsi_mi_display_init(struct dsi_display *display) {
-	int disp_id = mi_get_disp_id(display);
+static DEFINE_MUTEX(mi_display_class_lock);
+static struct class *mi_display_class;
+static unsigned int mi_display_users;
 
-	if (IS_ERR_OR_NULL(display->class)) {
-		display->class = class_create(THIS_MODULE, "mi_display");
-		if (IS_ERR(display->class))
-			DSI_ERR("class_create failed, rc: %d\n", PTR_ERR(display->class));
+void dsi_mi_display_init(struct dsi_display *display)
+{
+	struct device *dev;
+
+	mutex_lock(&mi_display_class_lock);
+	if (!mi_display_class) {
+		struct class *class = class_create("mi_display");
+
+		if (IS_ERR(class)) {
+			DSI_ERR("class_create failed: %ld\n", PTR_ERR(class));
+			goto unlock;
+		}
+		mi_display_class = class;
 	}
 
-	if (IS_ERR_OR_NULL(display->dev)) {
-		display->dev = device_create_with_groups(display->class, &display->pdev->dev,
-				0, display, mi_display_groups, "disp-DSI-%d", disp_id);
-		if (IS_ERR(display->dev))
-			DSI_ERR("device_create_with_groups failed for disp-DSI-%d, ret: %d\n", disp_id, PTR_ERR(display->dev));
+	dev = device_create_with_groups(mi_display_class, &display->pdev->dev,
+			0, display, mi_display_groups, "disp-DSI-%d",
+			mi_get_disp_id(display));
+	if (IS_ERR(dev)) {
+		DSI_ERR("device_create_with_groups failed: %ld\n", PTR_ERR(dev));
+		if (!mi_display_users) {
+			class_destroy(mi_display_class);
+			mi_display_class = NULL;
+		}
+	} else {
+		display->dev = dev;
+		mi_display_users++;
 	}
+
+unlock:
+	mutex_unlock(&mi_display_class_lock);
 }
 
-void dsi_mi_display_deinit(struct dsi_display *display) {
-	device_unregister(display->dev);
-	class_destroy(display->class);
+void dsi_mi_display_deinit(struct dsi_display *display)
+{
+	mutex_lock(&mi_display_class_lock);
+	if (display->dev) {
+		device_unregister(display->dev);
+		display->dev = NULL;
+		if (!--mi_display_users) {
+			class_destroy(mi_display_class);
+			mi_display_class = NULL;
+		}
+	}
+	mutex_unlock(&mi_display_class_lock);
 }
 
 /**
@@ -8067,7 +8093,8 @@ int dsi_display_set_mode(struct dsi_display *display,
 		notify_data.data = &fps;
 		notify_data.disp_id = mi_get_disp_id(display);
 		mi_disp_notifier_call_chain(MI_DISP_FPS_CHANGE_EVENT, &notify_data);
-		sysfs_notify(&display->dev->kobj, NULL, "dynamic_fps");
+		if (display->dev)
+			sysfs_notify(&display->dev->kobj, NULL, "dynamic_fps");
 	}
 
 	memcpy(display->panel->cur_mode, &adj_mode, sizeof(adj_mode));

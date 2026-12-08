@@ -756,13 +756,13 @@ static int dsi_panel_update_cmd_reg51(struct dsi_panel *panel, enum dsi_cmd_set_
 	}
 
 	tx_buf = (u8 *)cmds[index].msg.tx_buf;
-	if (!tx_buf) {
-		DSI_ERR("cmd %d tx_buf is null\n", type);
+	if (!tx_buf || cmds[index].msg.tx_len < 3) {
+		DSI_ERR("cmd %d backlight payload is missing or too short\n", type);
 		return -EINVAL;
 	}
 
 	if (tx_buf[0] != 0x51) {
-		DSI_ERR("cmd %d tx_buf[0] is not for register 0x51\n", type, tx_buf[0]);
+		DSI_ERR("cmd %d register 0x%02x is not 0x51\n", type, tx_buf[0]);
 		return -EINVAL;
 	}
 
