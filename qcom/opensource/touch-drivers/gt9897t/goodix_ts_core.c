@@ -860,6 +860,7 @@ static void goodix_ts_sysfs_exit(struct goodix_ts_core *core_data)
 
 static void goodix_ts_proc_exit(struct goodix_ts_core *core_data)
 {
+	remove_proc_subtree("goodix_ts", NULL);
 	proc_remove(core_data->tp_lockdown_info_proc);
 	proc_remove(core_data->tp_fw_version_proc);
 	proc_remove(core_data->tp_selftest_proc);
@@ -949,13 +950,28 @@ static const struct proc_ops rawdata_proc_fops = {
 	.proc_release = single_release,
 };
 
-static void goodix_ts_procfs_init(void)
+static int selftest_report_open(struct inode *inode, struct file *file)
+{
+	return single_open_size(file, goodix_get_selftest_report,
+				pde_data(inode), SZ_512K);
+}
+
+static const struct proc_ops selftest_report_ops = {
+	.proc_open = selftest_report_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = single_release,
+};
+
+static void goodix_ts_procfs_init(struct goodix_ts_core *core)
 {
 	if (!proc_mkdir("goodix_ts", NULL))
 		return;
 	proc_create("goodix_ts/tp_capacitance_data",
 		S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH, NULL,
 		&rawdata_proc_fops);
+	proc_create_data("goodix_ts/selftest_report", 0400, NULL,
+			 &selftest_report_ops, &core->pdev->dev);
 }
 
 /* event notifier */
@@ -2596,7 +2612,7 @@ int goodix_ts_stage2_init(struct goodix_ts_core *cd)
 	/* create sysfs files */
 	goodix_ts_sysfs_init(cd);
 	/* create procfs files */
-	goodix_ts_procfs_init();
+	goodix_ts_procfs_init(cd);
 
 	/* esd protector */
 	goodix_ts_esd_init(cd);
@@ -2856,8 +2872,10 @@ static ssize_t goodix_selftest_write(struct file *file, const char __user *buf,
 	struct goodix_fw_version chip_ver;
 	struct goodix_ts_hw_ops *hw_ops;
 	int retval = 0;
-	char tmp[6];
+	char tmp[6] = {};
 
+	if (!count || count >= sizeof(tmp))
+		return -EINVAL;
 	if (copy_from_user(tmp, buf, count)) {
 		retval = -EFAULT;
 		goto out;

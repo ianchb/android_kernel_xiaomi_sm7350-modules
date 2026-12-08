@@ -1,3 +1,4 @@
+#include <linux/seq_file.h>
 #include "goodix_ts_core.h"
 #include <linux/rtc.h>
 #include <linux/timer.h>
@@ -14,9 +15,7 @@
 #define NOISE_DATA_TEST
 /* #define SELFNOISE_DATA_TEST */
 /* #define SELF_RAWDATA_TEST */
-#define SAVE_IN_CSV
 
-#define GOODIX_RESULT_SAVE_PATH		"/data/misc/tp_selftest_data/Test_Data.csv"
 #define GOODIX_TEST_FILE_NAME		"k9d"
 #define GOODIX_TEST_COST		"COST"
 #define GOODIX_TEST_TM		"TM"
@@ -1730,46 +1729,15 @@ static void goodix_data_statistics(s16 *data, size_t data_size,
 	return;
 }
 
-#ifdef SAVE_IN_CSV
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
-static ssize_t fs_write(const void* buf, size_t size, struct file* fp)
+static int report_write(const void *buf, size_t size, struct seq_file *report)
 {
-	ssize_t len = -1;
-#ifdef CONFIG_TOUCHSCREEN_QGKI_GOODIX
-	loff_t pos;
-#endif
-
-#ifdef CONFIG_TOUCHSCREEN_QGKI_GOODIX
-	pos = fp->f_pos;
-	len = kernel_write(fp, buf, size, &pos);
-	fp->f_pos = pos;
-	return len;
-#else
-	/* len = kernel_write(fp, buf, size, &pos); */
-	return len;
-#endif
+	/* seq_file retries the show callback with a larger buffer on overflow. */
+	seq_write(report, buf, size);
+	return 0;
 }
-#else
-static ssize_t fs_write(const void* buf, size_t size, struct file* fp)
-{
-	mm_segment_t old_fs;
-	loff_t pos;
-	ssize_t len;
-
-	pos = fp->f_pos;
-	old_fs = get_fs();
-	set_fs(KERNEL_DS);
-	len = vfs_write(fp, buf, size, &pos);
-	set_fs(old_fs);
-	fp->f_pos = pos;
-
-	return len;
-}
-#endif
-
 
 static int goodix_save_test_config(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct seq_file *report)
 {
 	int ret = 0;
 	int i;
@@ -1794,7 +1762,7 @@ static int goodix_save_test_config(struct goodix_ts_test *ts_test,
 	}
 	bytes += sprintf(&data[bytes], "\n");
 	bytes += sprintf(&data[bytes], "</OrderConfig>\n");
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("test config write failed");
 		goto save_end;
@@ -1806,7 +1774,7 @@ save_end:
 }
 
 static int goodix_save_header(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct seq_file *report)
 {
 	int ret;
 	int i;
@@ -1840,21 +1808,21 @@ static int goodix_save_header(struct goodix_ts_test *ts_test,
 			ts->fw_version.patch_pid);
 	bytes += sprintf(&data[bytes], "<SensorId>%d</SensorId>\n",
 			ts_test->ts->fw_version.sensor_id);
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("header write failed");
 		goto save_end;
 	}
 	bytes = 0;
 	/* save test config */
-	ret = goodix_save_test_config(ts_test, fp);
+	ret = goodix_save_test_config(ts_test, report);
 	if (ret < 0)  {
 		ts_err("save test config failed");
 		goto save_end;
 	}
 
 	bytes += sprintf(&data[bytes], "</Header>\n");
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("header write failed");
 		goto save_end;
@@ -1918,7 +1886,7 @@ static int goodix_save_header(struct goodix_ts_test *ts_test,
 	}
 
 	bytes += sprintf(&data[bytes], "</ItemList>\n");
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("item list write failed");
 		goto save_end;
@@ -1930,7 +1898,7 @@ save_end:
 }
 
 static int goodix_save_limits(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct seq_file *report)
 {
 	int ret;
 	int i;
@@ -1986,7 +1954,7 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 						chn2 & 0x7f, r);
 		}
 		bytes += sprintf(&data[bytes], "</Item>\n");
-		ret = fs_write(data, bytes, fp);
+		ret = report_write(data, bytes, report);
 		if (ret < 0) {
 			ts_err("short res write fail.");
 			goto save_end;
@@ -2015,7 +1983,7 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 			bytes += sprintf(&data[bytes], "\n");
 	}
 	bytes += sprintf(&data[bytes], "</BeyondRawdataUpperLimitCnt>\n");
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("rawdata limit write failed");
 		goto save_end;
@@ -2040,7 +2008,7 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 			bytes += sprintf(&data[bytes], "\n");
 	}
 	bytes += sprintf(&data[bytes], "</BeyondRawdataLowerLimitCnt>\n");
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("rawdata limit write failed");
 		goto save_end;
@@ -2066,7 +2034,7 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 	}
 	bytes += sprintf(&data[bytes], "</BeyondAccordLimitCnt>\n");
 	bytes += sprintf(&data[bytes], "</Item>\n");
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("rawdata limit write failed");
 		goto save_end;
@@ -2080,7 +2048,7 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 		bytes += sprintf(&data[bytes], "<MaxJitterLimit>%d</MaxJitterLimit>\n",
 				ts_test->test_params.noise_threshold);
 		bytes += sprintf(&data[bytes], "</Item>\n");
-		ret = fs_write(data, bytes, fp);
+		ret = report_write(data, bytes, report);
 		if (ret < 0) {
 			ts_err("noise limit write failed");
 			goto save_end;
@@ -2113,7 +2081,7 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 			bytes += sprintf(&data[bytes], "\n");
 		bytes += sprintf(&data[bytes], "</MinRawLimit>\n");
 		bytes += sprintf(&data[bytes], "</Item>\n");
-		ret = fs_write(data, bytes, fp);
+		ret = report_write(data, bytes, report);
 		if (ret < 0) {
 			ts_err("self rawdata limit write failed");
 			goto save_end;
@@ -2128,7 +2096,7 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 		bytes += sprintf(&data[bytes], "<MaxJitterLimit>%d</MaxJitterLimit>\n",
 				ts_test->test_params.self_noise_threshold);
 		bytes += sprintf(&data[bytes], "</Item>\n");
-		ret = fs_write(data, bytes, fp);
+		ret = report_write(data, bytes, report);
 		if (ret < 0) {
 			ts_err("raw limit write failed");
 			goto save_end;
@@ -2137,7 +2105,7 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 	}
 
 	bytes += sprintf(&data[bytes], "</TestItems>\n");
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0)
 		ts_err("limit write fail.");
 
@@ -2147,7 +2115,7 @@ save_end:
 }
 
 static int goodix_save_rawdata(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct seq_file *report)
 {
 	int i;
 	int j;
@@ -2187,7 +2155,7 @@ static int goodix_save_rawdata(struct goodix_ts_test *ts_test,
 				bytes += sprintf(&data[bytes], "\n");
 		}
 		bytes += sprintf(&data[bytes], "</RawAccord>\n");
-		ret = fs_write(data, bytes, fp);
+		ret = report_write(data, bytes, report);
 		if (ret < 0) {
 			ts_err("rawdata write fail.");
 			goto save_end;
@@ -2196,7 +2164,7 @@ static int goodix_save_rawdata(struct goodix_ts_test *ts_test,
 	}
 
 	bytes += sprintf(&data[bytes], "</RawDataRecord>\n");
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0)
 		ts_err("rawdata write fail.");
 
@@ -2205,7 +2173,7 @@ save_end:
 	return ret;
 }
 
-static int goodix_save_noise_data(struct goodix_ts_test *ts_test, struct file *fp)
+static int goodix_save_noise_data(struct goodix_ts_test *ts_test, struct seq_file *report)
 {
 	int i;
 	int ret = 0;
@@ -2234,7 +2202,7 @@ static int goodix_save_noise_data(struct goodix_ts_test *ts_test, struct file *f
 	}
 	bytes += sprintf(&data[bytes], "</DataContent>\n");
 	bytes += sprintf(&data[bytes], "</DiffDataRecord>\n");
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0)
 		ts_err("noisedata write fail.");
 
@@ -2243,7 +2211,7 @@ static int goodix_save_noise_data(struct goodix_ts_test *ts_test, struct file *f
 }
 
 static int goodix_save_self_data(struct goodix_ts_test *ts_test,
-		struct file *fp, s16 *src_data, u8 *title, int len)
+		struct seq_file *report, s16 *src_data, u8 *title, int len)
 {
 	int i;
 	int ret = 0;
@@ -2259,7 +2227,7 @@ static int goodix_save_self_data(struct goodix_ts_test *ts_test,
 	}
 
 	bytes += sprintf(&data[bytes], "<%s>\n",title);
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("rawdata write fail.");
 		goto save_end;
@@ -2279,7 +2247,7 @@ static int goodix_save_self_data(struct goodix_ts_test *ts_test,
 		bytes += sprintf(&data[bytes], "\n");
 	bytes += sprintf(&data[bytes], "</DataContent>\n");
 	bytes += sprintf(&data[bytes], "</%s>\n",title);
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0)
 		ts_err("rawdata write fail.");
 
@@ -2289,7 +2257,7 @@ save_end:
 }
 
 static int goodix_save_data(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct seq_file *report)
 {
 	int ret;
 	int bytes = 0;
@@ -2302,39 +2270,39 @@ static int goodix_save_data(struct goodix_ts_test *ts_test,
 	}
 
 	bytes += sprintf(&data[bytes], "<DataRecord>\n");
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("rawdata record lable failed");
 		goto save_end;
 	}
 	bytes = 0;
 
-	ret = goodix_save_rawdata(ts_test, fp);
+	ret = goodix_save_rawdata(ts_test, report);
 	if (ret < 0)
 		goto save_end;
 
 	if (ts_test->test_result[GTP_NOISE_TEST]) {
-		ret = goodix_save_noise_data(ts_test, fp);
+		ret = goodix_save_noise_data(ts_test, report);
 		if (ret < 0)
 			goto save_end;
 	}
 
 	if (ts_test->test_result[GTP_SELFCAP_TEST]) {
-		ret = goodix_save_self_data(ts_test, fp, ts_test->self_rawdata.data,
+		ret = goodix_save_self_data(ts_test, report, ts_test->self_rawdata.data,
 				"selfDataRecord", ts_test->self_rawdata.size);
 		if (ret < 0)
 			goto save_end;
 	}
 
 	if (ts_test->test_result[GTP_SELFNOISE_TEST]) {
-		ret = goodix_save_self_data(ts_test, fp, ts_test->self_noisedata.data,
+		ret = goodix_save_self_data(ts_test, report, ts_test->self_noisedata.data,
 				"selfDiffDataRecord", ts_test->self_noisedata.size);
 		if (ret < 0)
 			goto save_end;
 	}
 
 	bytes += sprintf(&data[bytes], "</DataRecord>\n");
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0)
 		ts_err("rawdata data record lable fail.");
 
@@ -2345,7 +2313,7 @@ save_end:
 
 /* save end tag in csv file */
 static int goodix_save_tail(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct seq_file *report)
 {
 	int ret = 0;
 	int bytes = 0;
@@ -2358,7 +2326,7 @@ static int goodix_save_tail(struct goodix_ts_test *ts_test,
 	}
 
 	bytes += sprintf(&data[bytes], "</TESTLOG>\n");
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0)
 		ts_err("tail write failed");
 
@@ -2366,56 +2334,22 @@ static int goodix_save_tail(struct goodix_ts_test *ts_test,
 	return ret;
 }
 
-static void goodix_save_result_data(struct goodix_ts_test *ts_test)
+static int goodix_write_report(struct goodix_ts_test *ts_test,
+			       struct seq_file *report)
 {
-	int ret = 0;
-	char save_path[100];
-	struct file *fp = NULL;
+	int ret;
 
-	/* format result file */
-	/* FORMAT_PATH(save_path, GOODIX_RESULT_SAVE_PATH, "Test_Data", ".csv"); */
-	sprintf(save_path, GOODIX_RESULT_SAVE_PATH);
-	ts_info("save result IN, file_name:%s", save_path);
-#ifdef CONFIG_TOUCHSCREEN_QGKI_GOODIX
-	fp = filp_open(save_path, O_CREAT | O_WRONLY | O_TRUNC, 0666);
-	if (IS_ERR(fp)) {
-		ts_err("create file:%s failed, fp:%ld", save_path, PTR_ERR(fp));
-		return;
-	}
-#else
-	return;
-#endif
-
-	/* save header */
-	ret = goodix_save_header(ts_test, fp);
+	ret = goodix_save_header(ts_test, report);
 	if (ret < 0)
-		goto save_end;
-
-	/* save limits */
-	ret = goodix_save_limits(ts_test, fp);
+		return ret;
+	ret = goodix_save_limits(ts_test, report);
 	if (ret < 0)
-		goto save_end;
-
-	/* save data */
-	ret = goodix_save_data(ts_test, fp);
+		return ret;
+	ret = goodix_save_data(ts_test, report);
 	if (ret < 0)
-		goto save_end;
-
-	/* save tail */
-	ret = goodix_save_tail(ts_test, fp);
-	if (ret < 0)
-		goto save_end;
-
-	ts_info("the test result save in %s", save_path);
-save_end:
-#ifdef CONFIG_TOUCHSCREEN_QGKI_GOODIX
-	filp_close(fp, NULL);
-#else
-	return;
-#endif
-
+		return ret;
+	return goodix_save_tail(ts_test, report);
 }
-#endif /* SAVE_IN_CSV */
 
 static void goodix_put_test_result(struct goodix_ts_test *ts_test,
 		struct ts_rawdata_info *info)
@@ -2563,13 +2497,10 @@ static void goodix_put_test_result(struct goodix_ts_test *ts_test,
 		TS_RAWDATA_RESULT_MAX);
 	strncpy(info->result, ts_test->test_info, TS_RAWDATA_RESULT_MAX - 1);
 
-#ifdef SAVE_IN_CSV
-	/* save result to file */
-	goodix_save_result_data(ts_test);
-#endif
 }
 
-int goodix_get_rawdata(struct device *dev, struct ts_rawdata_info *info)
+static int goodix_run_selftest(struct device *dev, struct ts_rawdata_info *info,
+			       struct seq_file *report)
 {
 	int ret;
 	struct goodix_ts_test *ts_test = NULL;
@@ -2603,8 +2534,30 @@ int goodix_get_rawdata(struct device *dev, struct ts_rawdata_info *info)
 #endif /* SHORT_TEST */
 	goodix_put_test_result(ts_test, info);
 	goodix_tptest_finish(ts_test);
+	if (report)
+		ret = goodix_write_report(ts_test, report);
 
 exit_finish:
 	kfree(ts_test);
 	return ret;
+}
+
+
+int goodix_get_rawdata(struct device *dev, struct ts_rawdata_info *info)
+{
+	return goodix_run_selftest(dev, info, NULL);
+}
+
+int goodix_get_selftest_report(struct seq_file *report, void *data)
+{
+	struct device *dev = report->private;
+	struct ts_rawdata_info *info;
+	int ret;
+
+	info = kzalloc(sizeof(*info), GFP_KERNEL);
+	if (!info)
+		return -ENOMEM;
+	ret = goodix_run_selftest(dev, info, report);
+	kfree(info);
+	return ret < 0 ? ret : 0;
 }

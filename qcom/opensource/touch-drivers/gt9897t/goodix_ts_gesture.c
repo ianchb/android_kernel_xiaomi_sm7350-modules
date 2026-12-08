@@ -296,20 +296,49 @@ static struct goodix_ext_module_funcs gsx_gesture_funcs = {
 	.before_suspend = gsx_gesture_before_suspend
 };
 
-static int __init goodix_gsx_gesture_init(void)
-{
-	int ret;
-	int i;
-	struct kobject *def_kobj = goodix_get_default_kobj();
-	struct kobj_type *def_kobj_type = goodix_get_default_ktype();
+static bool gesture_sysfs_ready;
+static unsigned int gesture_probe_attempts;
 
-	if (!def_kobj || !def_kobj_type) {
-		ts_err("can't get default kobj or default_kobj_type, exit!");
-		return -EIO;
+static void goodix_gesture_bind(struct work_struct *work);
+static DECLARE_DELAYED_WORK(gesture_bind_work, goodix_gesture_bind);
+
+static void goodix_gesture_bind(struct work_struct *work)
+{
+	struct kobject *parent = goodix_get_default_kobj();
+	struct kobj_type *type = goodix_get_default_ktype();
+	size_t i;
+	int ret;
+
+	if (!parent || !type) {
+		if (++gesture_probe_attempts < 250)
+			schedule_delayed_work(&gesture_bind_work, msecs_to_jiffies(100));
+		return;
 	}
 
-	ts_info("gesture module init");
-	gsx_gesture = kzalloc(sizeof(struct gesture_module), GFP_KERNEL);
+	ret = kobject_init_and_add(&gsx_gesture->module.kobj, type, parent, "gesture");
+	if (ret)
+		goto put;
+	for (i = 0; i < ARRAY_SIZE(gesture_attrs); i++) {
+		ret = sysfs_create_file(&gsx_gesture->module.kobj, &gesture_attrs[i].attr);
+		if (ret)
+			goto remove;
+	}
+
+	gesture_sysfs_ready = true;
+	goodix_register_ext_module(&gsx_gesture->module);
+	return;
+
+remove:
+	while (i--)
+		sysfs_remove_file(&gsx_gesture->module.kobj, &gesture_attrs[i].attr);
+put:
+	kobject_put(&gsx_gesture->module.kobj);
+	ts_err("cannot create gesture sysfs: %d", ret);
+}
+
+static int __init goodix_gsx_gesture_init(void)
+{
+	gsx_gesture = kzalloc(sizeof(*gsx_gesture), GFP_KERNEL);
 	if (!gsx_gesture)
 		return -ENOMEM;
 	gsx_gesture->module.funcs = &gsx_gesture_funcs;
@@ -319,57 +348,23 @@ static int __init goodix_gsx_gesture_init(void)
 
 	atomic_set(&gsx_gesture->registered, 0);
 	rwlock_init(&gsx_gesture->rwlock);
-
-	/* gesture sysfs init */
-	ret = kobject_init_and_add(&gsx_gesture->module.kobj,
-			def_kobj_type, def_kobj, "gesture");
-	if (ret) {
-		ts_err("failed create gesture sysfs node!");
-		goto err_out;
-	}
-
-	for (i = 0; i < ARRAY_SIZE(gesture_attrs) && !ret; i++)
-		ret = sysfs_create_file(&gsx_gesture->module.kobj,
-				&gesture_attrs[i].attr);
-	if (ret) {
-		ts_err("failed create gst sysfs files");
-		while (--i >= 0)
-			sysfs_remove_file(&gsx_gesture->module.kobj,
-					&gesture_attrs[i].attr);
-
-		kobject_put(&gsx_gesture->module.kobj);
-		goto err_out;
-	}
-
-	goodix_register_ext_module(&(gsx_gesture->module));
-
-	ts_info("gesture module load success");
+	schedule_delayed_work(&gesture_bind_work, 0);
 	return 0;
-
-err_out:
-	ts_err("gesture module load failed!");
-	kfree(gsx_gesture);
-	gsx_gesture = NULL;
-	return ret;
 }
 
 static void __exit goodix_gsx_gesture_exit(void)
 {
-	int i;
+	size_t i;
 
-	ts_info("gesture module exit");
-	if (atomic_read(&gsx_gesture->registered)) {
-		goodix_unregister_ext_module(&gsx_gesture->module);
-		atomic_set(&gsx_gesture->registered, 0);
+	cancel_delayed_work_sync(&gesture_bind_work);
+	if (gesture_sysfs_ready) {
+		for (i = 0; i < ARRAY_SIZE(gesture_attrs); i++)
+			sysfs_remove_file(&gsx_gesture->module.kobj, &gesture_attrs[i].attr);
+		cancel_work_sync(&gsx_gesture->module.work);
+		if (atomic_read(&gsx_gesture->registered))
+			goodix_unregister_ext_module(&gsx_gesture->module);
+		kobject_put(&gsx_gesture->module.kobj);
 	}
-
-	/* deinit sysfs */
-	for (i = 0; i < ARRAY_SIZE(gesture_attrs); i++)
-		sysfs_remove_file(&gsx_gesture->module.kobj,
-					&gesture_attrs[i].attr);
-
-	kobject_put(&gsx_gesture->module.kobj);
-
 	kfree(gsx_gesture);
 }
 

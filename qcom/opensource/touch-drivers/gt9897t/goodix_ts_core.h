@@ -675,6 +675,8 @@ int goodix_ts_get_lockdowninfo(struct goodix_ts_core *core_data);
 int goodix_fw_update_init(struct goodix_ts_core *core_data);
 void goodix_fw_update_uninit(void);
 int goodix_do_fw_update(struct goodix_ic_config *ic_config, int mode);
+struct seq_file;
+int goodix_get_selftest_report(struct seq_file *report, void *data);
 int goodix_get_rawdata(struct device *dev, struct ts_rawdata_info *info);
 
 #endif
