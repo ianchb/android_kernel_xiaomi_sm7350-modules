@@ -1,3 +1,5 @@
+#include <linux/seq_buf.h>
+#include <linux/sizes.h>
 /*
  * Synaptics TCM touchscreen driver
  *
@@ -132,6 +134,8 @@ enum test_code {
 };
 
 struct testing_hcd {
+	char *selftest_report;
+	int selftest_report_size;
 	bool result;
 	unsigned char report_type;
 	enum test_code test_item;
@@ -722,81 +726,9 @@ exit:
 	return retval;
 }
 
-#ifdef CONFIG_FACTORY_BUILD
-#if TESTING_RESULT_IN_CSV
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
-static ssize_t fs_write(const void *buf, size_t size, struct file *fp)
-{
-	ssize_t len = -1;
-	loff_t pos;
-
-	pos = fp->f_pos;
-	len = __kernel_write(fp, buf, size, &pos);
-	fp->f_pos = pos;
-
-	return len;
-}
-#else
-static ssize_t fs_write(const void *buf, size_t size, struct file *fp)
-{
-	mm_segment_t old_fs;
-	loff_t pos;
-	ssize_t len;
-
-	pos = fp->f_pos;
-	old_fs = get_fs();
-	set_fs(KERNEL_DS);
-	len = vfs_write(fp, buf, size, &pos);
-	set_fs(old_fs);
-	fp->f_pos = pos;
-
-	return len;
-}
-#endif
-
-static int testing_result_save_csv(char *buf, unsigned int size)
-{
-	int retval = 0;
-	char save_path[100] = {0};
-	struct file *fp = NULL;
-	struct syna_tcm_hcd *tcm_hcd = testing_hcd->tcm_hcd;
-
-	/* open save file */
-	sprintf(save_path, "%s", SYNA_TCM_TESTING_RESULT_SAVE_PATH);
-	LOGI(tcm_hcd->pdev->dev.parent,
-			"save_path:%s. Save result data, starting...\n", save_path);
-	fp = filp_open(save_path, O_CREAT | O_WRONLY | O_TRUNC, 0666);
-	if (IS_ERR(fp)) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-			"open file:%s failed. fp:%ld\n", save_path, PTR_ERR(fp));
-			retval = -EIO;
-			return retval;
-	}
-
-	if ((buf != NULL) && size > 0) {
-		/* save data to csv file */
-		if (fp != NULL) {
-			retval = fs_write(buf, size, fp);
-			if (retval < 0) {
-				LOGE(tcm_hcd->pdev->dev.parent,
-					"Failed to write data to file\n");
-				goto exit;
-			}
-		}
-	}
-	LOGI(tcm_hcd->pdev->dev.parent,
-			"save_path:%s. Save result data, completed\n", save_path);
-exit:
-	filp_close(fp, NULL);
-	return retval;
-}
-#endif
-#endif
-
-static unsigned int testing_save_output(char *out_buf, unsigned int offset, char *pstr)
+static void testing_save_output(struct seq_buf *report, const char *label)
 {
 	unsigned int data_len;
-	unsigned int cnt, sum;
 	int data;
 	unsigned int row;
 	unsigned int col;
@@ -807,12 +739,6 @@ static unsigned int testing_save_output(char *out_buf, unsigned int offset, char
 	struct syna_tcm_app_info *app_info;
 	struct syna_tcm_hcd *tcm_hcd = testing_hcd->tcm_hcd;
 
-	sum = offset;
-	if (out_buf == NULL) {
-		LOGI(tcm_hcd->pdev->dev.parent, "Do not support save ouput data\n");
-		goto exit;
-	}
-
 	app_info = &tcm_hcd->app_info;
 	rows = le2_to_uint(app_info->num_of_image_rows);
 	cols = le2_to_uint(app_info->num_of_image_cols);
@@ -822,18 +748,15 @@ static unsigned int testing_save_output(char *out_buf, unsigned int offset, char
 	if (data_len == 0)
 		goto unlockbuffer;
 
-	cnt = 0;
-	if (pstr == NULL) {
-		cnt = snprintf(out_buf + sum, SAVE_BUF_SIZE - sum, "PT%d Test Result = %s\n",
+	if (label == NULL) {
+		seq_buf_printf(report, "PT%d Test Result = %s\n",
 						testing_hcd->test_item, (testing_hcd->result)?"pass":"fail");
 	} else {
-		cnt = snprintf(out_buf + sum, SAVE_BUF_SIZE - sum, "%s Test Result = %s\n",
-						pstr, (testing_hcd->result)?"pass":"fail");
+		seq_buf_printf(report, "%s Test Result = %s\n",
+						label, (testing_hcd->result)?"pass":"fail");
 	}
-	sum += cnt;
 	if (data_len == (rows*cols*2)) {
-		cnt = snprintf(out_buf + sum, SAVE_BUF_SIZE - sum, "Rows=%d,Cols=%d\n", rows, cols);
-		sum += cnt;
+		seq_buf_printf(report, "Rows=%d,Cols=%d\n", rows, cols);
 	}
 
 	/* print data */
@@ -841,22 +764,20 @@ static unsigned int testing_save_output(char *out_buf, unsigned int offset, char
 	if (data_len == (rows*cols*2)) {
 		idx = 0;
 		for (row = 0; row < rows; row++) {
-			cnt = 0;
+
 			for (col = 0; col < cols; col++) {
 				data = (short)((unsigned short)(buf[idx] & 0xff) |
 						(unsigned short)(buf[idx+1] << 8));
-				cnt = snprintf(out_buf + sum, SAVE_BUF_SIZE - sum, "%d,", data);
-				sum += cnt;
+				seq_buf_printf(report, "%d,", data);
 
 				idx += 2;
 			}
 
-			cnt = snprintf(out_buf + sum, SAVE_BUF_SIZE - sum, "\n");
-			sum += cnt;
+			seq_buf_printf(report, "\n");
 		}
 	} else if ((data_len == ((rows + cols)*4)) && (testing_hcd->test_item == TEST_PT18_HYBRID_ABS_RAW)){
 		idx = 0;
-		cnt = 0;
+
 
 		for (col = 0; col < (cols + rows); col++) {
 			data = (int)(buf[idx] & 0xff) |
@@ -864,35 +785,29 @@ static unsigned int testing_save_output(char *out_buf, unsigned int offset, char
 					(int)(buf[idx+2] << 16) |
 					(int)(buf[idx+3] << 24);
 
-			cnt = snprintf(out_buf + sum, SAVE_BUF_SIZE - sum, "%d,", data);
-			sum += cnt;
+			seq_buf_printf(report, "%d,", data);
 
 			idx+=4;
 		}
 
-		cnt = snprintf(out_buf + sum, SAVE_BUF_SIZE - sum, "\n");
-		sum += cnt;
+		seq_buf_printf(report, "\n");
 	} else if (data_len <= ((rows + cols)*2)) {
 		idx = 0;
-		cnt = 0;
+
 
 		for (col = 0; col < data_len; col++) {
-			cnt = snprintf(out_buf + sum, SAVE_BUF_SIZE - sum, "0x%02X,", buf[idx]);
-			sum += cnt;
+			seq_buf_printf(report, "0x%02X,", buf[idx]);
 
 			idx += 1;
 		}
 
-		cnt = snprintf(out_buf + sum, SAVE_BUF_SIZE - sum, "\n");
-		sum += cnt;
+		seq_buf_printf(report, "\n");
 	} else {
 		LOGE(tcm_hcd->pdev->dev.parent, "Invalid data\n");
 	}
 
 unlockbuffer:
 	UNLOCK_BUFFER(testing_hcd->output);
-exit:
-	return sum;
 }
 
 static int testing_run_prod_test_item(enum test_code test_code)
@@ -2371,13 +2286,12 @@ static int testing_self_test(char *buf)
 	int retval;
 	struct syna_tcm_hcd *tcm_hcd = testing_hcd->tcm_hcd;
 	char result_info[RESULT_INFO_LEN] = {0};
-	char *save_buf = NULL;
-	unsigned int offset = 0;
-	unsigned int cnt;
+	struct seq_buf report;
 	unsigned int result_flag = 0;
 	unsigned int gap_diff_test_result = 0;
 	unsigned int mask;
 
+	testing_hcd->selftest_report_size = 0;
 	mask = (1<<TEST_PT1_TRX_TRX_SHORTS) |
 			(1<<TEST_PT3_TRX_GROUND_SHORTS) |
 			(1<<TEST_PT22_TRANS_RAW_CAP) |
@@ -2393,18 +2307,7 @@ static int testing_self_test(char *buf)
 		goto exit;
 	}
 
-#ifdef CONFIG_FACTORY_BUILD
-#if TESTING_RESULT_IN_CSV
-	save_buf = kzalloc(SAVE_BUF_SIZE, GFP_KERNEL);
-	if (!save_buf) {
-		LOGE(tcm_hcd->pdev->dev.parent,
-				"Failed to allocate memory for printBuf\n");
-		retval = -ENOMEM;
-		goto exit;
-	}
-	offset = 0;
-#endif
-#endif
+	seq_buf_init(&report, testing_hcd->selftest_report, SZ_128K);
 
 	LOGI(tcm_hcd->pdev->dev.parent, "\n");
 	LOGI(tcm_hcd->pdev->dev.parent, "Start Panel testing\n");
@@ -2415,7 +2318,7 @@ static int testing_self_test(char *buf)
 		goto exit;
 	}
 	result_flag |= (testing_hcd->result) ? (1<<TEST_PT1_TRX_TRX_SHORTS) : 0;
-	offset = testing_save_output(save_buf, offset, NULL);
+	testing_save_output(&report, NULL);
 
 	/* PT03 Test */
 	retval = testing_pt03_trx_ground();
@@ -2423,7 +2326,7 @@ static int testing_self_test(char *buf)
 		goto exit;
 	}
 	result_flag |= (testing_hcd->result) ? (1<<TEST_PT3_TRX_GROUND_SHORTS) : 0;
-	offset = testing_save_output(save_buf, offset, NULL);
+	testing_save_output(&report, NULL);
 
 	/* PT22 Test */
 	retval = testing_pt22_trans_raw_cap();
@@ -2431,14 +2334,14 @@ static int testing_self_test(char *buf)
 		goto exit;
 	}
 	result_flag |= (testing_hcd->result) ? (1<<TEST_PT22_TRANS_RAW_CAP) : 0;
-	offset = testing_save_output(save_buf, offset, NULL);
+	testing_save_output(&report, NULL);
 
 	retval = testing_gap_diff();
 	if (retval < 0) {
 		goto exit;
 	}
 	gap_diff_test_result = (testing_hcd->result) ? 1 : 0;
-	offset = testing_save_output(save_buf, offset, "GAP_DIFF");
+	testing_save_output(&report, "GAP_DIFF");
 
 	/* PT10 Test */
 	retval = testing_pt10_noise();
@@ -2446,7 +2349,7 @@ static int testing_self_test(char *buf)
 		goto exit;
 	}
 	result_flag |= (testing_hcd->result) ? (1<<TEST_PT10_DELTA_NOISE) : 0;
-	offset = testing_save_output(save_buf, offset, NULL);
+	testing_save_output(&report, NULL);
 
 	/* PT18 Test */
 	retval = testing_pt18_hybrid_abs_raw();
@@ -2454,12 +2357,12 @@ static int testing_self_test(char *buf)
 		goto exit;
 	}
 	result_flag |= (testing_hcd->result) ? (1<<TEST_PT18_HYBRID_ABS_RAW) : 0;
-	offset = testing_save_output(save_buf, offset, NULL);
+	testing_save_output(&report, NULL);
 
 	/* print the panel result */
 	testing_hcd->result = ((result_flag & mask) == mask) ? true : false;
 
-	cnt = snprintf(result_info, RESULT_INFO_LEN,
+	snprintf(result_info, RESULT_INFO_LEN,
 					"Panel Test Result = %s: PT1 = %s  PT3 = %s  PT22 = %s  GAP_DIFF = %s  PT10 = %s  PT18 = %s\n",
 					(testing_hcd->result) ? "pass" : "fail",
 					(result_flag & (1<<TEST_PT1_TRX_TRX_SHORTS)) ? "pass":"fail",
@@ -2471,13 +2374,9 @@ static int testing_self_test(char *buf)
 
 	LOGI(tcm_hcd->pdev->dev.parent, "%s\n", result_info);
 
-#ifdef CONFIG_FACTORY_BUILD
-#if TESTING_RESULT_IN_CSV
-	cnt = snprintf(save_buf + offset, SAVE_BUF_SIZE - offset, "%s\n", result_info);
-	offset += cnt;
-	retval = testing_result_save_csv(save_buf, offset);
-#endif
-#endif
+	seq_buf_printf(&report, "%s\n", result_info);
+	testing_hcd->selftest_report_size = seq_buf_has_overflowed(&report) ?
+		-EOVERFLOW : seq_buf_used(&report);
 
 	if (buf != NULL)
 		snprintf(buf, RESULT_INFO_LEN, "%s", result_info);
@@ -2729,6 +2628,28 @@ static void testing_report(void)
 }
 
 
+static ssize_t selftest_report_read(struct file *file, struct kobject *kobj,
+				    struct bin_attribute *attr, char *buf,
+				    loff_t pos, size_t count)
+{
+	struct syna_tcm_hcd *tcm_hcd = testing_hcd->tcm_hcd;
+	int size;
+
+	mutex_lock(&tcm_hcd->extif_mutex);
+	size = testing_hcd->selftest_report_size;
+	if (size >= 0)
+		size = memory_read_from_buffer(buf, count, &pos,
+					       testing_hcd->selftest_report, size);
+	mutex_unlock(&tcm_hcd->extif_mutex);
+
+	return size;
+}
+
+static struct bin_attribute selftest_report_attr = {
+	.attr = { .name = "selftest_report", .mode = 0400 },
+	.read = selftest_report_read,
+};
+
 static int testing_init(struct syna_tcm_hcd *tcm_hcd)
 {
 	int retval;
@@ -2741,6 +2662,12 @@ static int testing_init(struct syna_tcm_hcd *tcm_hcd)
 		return -ENOMEM;
 	}
 
+	testing_hcd->selftest_report = kvmalloc(SZ_128K, GFP_KERNEL);
+	if (!testing_hcd->selftest_report) {
+		kfree(testing_hcd);
+		testing_hcd = NULL;
+		return -ENOMEM;
+	}
 	testing_hcd->tcm_hcd = tcm_hcd;
 
 	testing_hcd->collect_reports = testing_collect_reports;
@@ -2779,11 +2706,17 @@ static int testing_init(struct syna_tcm_hcd *tcm_hcd)
 		goto err_sysfs_create_bin_file;
 	}
 
+	retval = sysfs_create_bin_file(testing_hcd->sysfs_dir, &selftest_report_attr);
+	if (retval)
+		goto err_sysfs_create_report;
+
 	tcm_hcd->testing_xiaomi_report_data = testing_xiaomi_report_data;
 	tcm_hcd->testing_xiaomi_self_test = testing_xiaomi_self_test;
 	tcm_hcd->testing_xiaomi_chip_id_read = testing_device_id;
 	return 0;
 
+err_sysfs_create_report:
+	sysfs_remove_bin_file(testing_hcd->sysfs_dir, &bin_attr);
 err_sysfs_create_bin_file:
 err_sysfs_create_file:
 	for (idx--; idx >= 0; idx--)
@@ -2800,6 +2733,7 @@ err_sysfs_create_dir:
 	RELEASE_BUFFER(testing_hcd->resp);
 	RELEASE_BUFFER(testing_hcd->out);
 
+	kvfree(testing_hcd->selftest_report);
 	kfree(testing_hcd);
 	testing_hcd = NULL;
 
@@ -2813,6 +2747,7 @@ static int testing_remove(struct syna_tcm_hcd *tcm_hcd)
 	if (!testing_hcd)
 		goto exit;
 
+	sysfs_remove_bin_file(testing_hcd->sysfs_dir, &selftest_report_attr);
 	sysfs_remove_bin_file(testing_hcd->sysfs_dir, &bin_attr);
 
 	for (idx = 0; idx < ARRAY_SIZE(attrs); idx++)
@@ -2828,6 +2763,7 @@ static int testing_remove(struct syna_tcm_hcd *tcm_hcd)
 	RELEASE_BUFFER(testing_hcd->resp);
 	RELEASE_BUFFER(testing_hcd->out);
 
+	kvfree(testing_hcd->selftest_report);
 	kfree(testing_hcd);
 	testing_hcd = NULL;
 

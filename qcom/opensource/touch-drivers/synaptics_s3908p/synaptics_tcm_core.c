@@ -1,3 +1,5 @@
+#include <linux/pinctrl/consumer.h>
+#include <linux/vmalloc.h>
 /*
  * Synaptics TCM touchscreen driver
  *
@@ -1828,6 +1830,7 @@ retry:
 		case STATUS_CONTINUED_READ:
 			LOGD(tcm_hcd->pdev->dev.parent,
 					"Out-of-sync continued read\n");
+			fallthrough;
 		case STATUS_IDLE:
 		case STATUS_BUSY:
 			tcm_hcd->payload_length = 0;
@@ -5370,27 +5373,19 @@ static int syna_tcm_sensor_detection(struct syna_tcm_hcd *tcm_hcd)
 static ssize_t tp_irq_debug_write(struct file *file, const char __user *buf,
 				size_t count, loff_t *pos)
 {
-	int retval = 0;
-	char tmp[1];
+	bool disable;
 	int ret;
 
-	if (copy_from_user(tmp, buf, 1)) {
-		pr_err("%s: copy_from_user data fail\n", __func__);
-		retval = -EFAULT;
-	}
-	ret = (int)&tmp;
-	pr_err("%s: ret = %d\n", __func__, ret);
-	if(ret)
-		disable_irq(gloab_tcm_hcd->irq);
-	else
-		enable_irq(gloab_tcm_hcd->irq);
+	ret = kstrtobool_from_user(buf, count, &disable);
+	if (ret)
+		return ret;
 
-	return retval;
-
+	ret = gloab_tcm_hcd->enable_irq(gloab_tcm_hcd, !disable, NULL);
+	return ret < 0 ? ret : count;
 }
 
-static const struct file_operations tp_irq_debug_ops = {
-	.write = tp_irq_debug_write,
+static const struct proc_ops tp_irq_debug_ops = {
+	.proc_write = tp_irq_debug_write,
 };
 
 #ifdef SYNAPTICS_DEBUGFS_ENABLE
@@ -5495,7 +5490,7 @@ static const struct file_operations tpdbg_operations = {
 #endif
 
 #ifdef SYNAPTICS_POWERSUPPLY_CB
-static int syna_tcm_get_charging_status()
+static int syna_tcm_get_charging_status(void)
 {
 #ifdef CONFIG_QGKI_SYSTEM
 	int is_charging = 0;
@@ -5576,15 +5571,15 @@ static ssize_t syna_tcm_fw_version_read(struct file *file, char __user *buf,
 		return cnt;
 }
 
-static const struct file_operations syna_tcm_fw_version_ops = {
-	.read = syna_tcm_fw_version_read,
+static const struct proc_ops syna_tcm_fw_version_ops = {
+	.proc_read = syna_tcm_fw_version_read,
 };
 
 static ssize_t syna_tcm_lockdown_info_read(struct file *file, char __user *buf,
 				      size_t count, loff_t *pos)
 {
 	int cnt = 0, ret = 0;
-	char tmp[TP_INFO_MAX_LENGTH];
+	char tmp[64];
 	struct syna_tcm_hcd *tcm_hcd = gloab_tcm_hcd;
 
 	if (!tcm_hcd)
@@ -5596,7 +5591,7 @@ static ssize_t syna_tcm_lockdown_info_read(struct file *file, char __user *buf,
 	if (*pos != 0)
 		return 0;
 
-	memset(tmp, 0, TP_INFO_MAX_LENGTH);
+	memset(tmp, 0, sizeof(tmp));
 
 	if (!tcm_hcd->syna_tcm_lockdown_info)
 		return 0;
@@ -5608,7 +5603,7 @@ static ssize_t syna_tcm_lockdown_info_read(struct file *file, char __user *buf,
 	}
 
 	cnt =
-		snprintf(tmp, PAGE_SIZE,
+		snprintf(tmp, sizeof(tmp),
 			 "OEM_INFO: 0x%02x 0x%02x 0x%02x 0x%02x 0x%02x 0x%02x 0x%02x 0x%02x\n",
 			 tcm_hcd->lockdown_info[0], tcm_hcd->lockdown_info[1],
 			 tcm_hcd->lockdown_info[2], tcm_hcd->lockdown_info[3],
@@ -5624,8 +5619,8 @@ out:
 		return cnt;
 }
 
-static const struct file_operations syna_tcm_lockdown_info_ops = {
-	.read = syna_tcm_lockdown_info_read,
+static const struct proc_ops syna_tcm_lockdown_info_ops = {
+	.proc_read = syna_tcm_lockdown_info_read,
 };
 
 static int sum_size;
@@ -5644,7 +5639,7 @@ static ssize_t syna_tcm_datadump_read(struct file *file, char __user *buf,
 	if (tcm_hcd->in_suspend)
 		return 0;
 
-	LOGD(tcm_hcd->pdev->dev.parent, "Before: transfer_size = %d, left_size = %d, pos = %d\n", transfer_size, left_size, *pos);
+	LOGD(tcm_hcd->pdev->dev.parent, "Before: transfer_size = %d, left_size = %d, pos = %lld\n", transfer_size, left_size, *pos);
 
 	if (*pos == 0) {
 		tmp = vmalloc(PAGE_SIZE * 2);
@@ -5705,7 +5700,7 @@ static ssize_t syna_tcm_datadump_read(struct file *file, char __user *buf,
 	}
 
 	*pos += transfer_size;
-	LOGD(tcm_hcd->pdev->dev.parent, "After: transfer_size = %d, left_size = %d, pos = %d\n", transfer_size, left_size, *pos);
+	LOGD(tcm_hcd->pdev->dev.parent, "After: transfer_size = %d, left_size = %d, pos = %lld\n", transfer_size, left_size, *pos);
 	return transfer_size;
 err_out:
 	if (tmp) {
@@ -5715,8 +5710,8 @@ err_out:
 	return ret;
 }
 
-static const struct file_operations syna_tcm_datadump_ops = {
-	.read = syna_tcm_datadump_read,
+static const struct proc_ops syna_tcm_datadump_ops = {
+	.proc_read = syna_tcm_datadump_read,
 };
 
 static ssize_t syna_tcm_selftest_read(struct file *file, char __user *buf,
@@ -5802,9 +5797,9 @@ out:
 	return retval;
 }
 
-static const struct file_operations syna_tcm_selftest_ops = {
-	.read = syna_tcm_selftest_read,
-	.write = syna_tcm_selftest_write,
+static const struct proc_ops syna_tcm_selftest_ops = {
+	.proc_read = syna_tcm_selftest_read,
+	.proc_write = syna_tcm_selftest_write,
 };
 
 static u8 syna_tcm_panel_vendor_read(void)
@@ -6010,13 +6005,13 @@ static int syna_tcm_probe(struct platform_device *pdev)
 	spi = to_spi_device(tcm_hcd->pdev->dev.parent);
 	tcm_hcd->pinctrl = devm_pinctrl_get(&spi->dev);
 	if (IS_ERR(tcm_hcd->pinctrl)) {
-		LOGE(&pdev->dev, "Cannot find default pinctrl, ret = %d!\n",
+		LOGE(&pdev->dev, "Cannot find default pinctrl, ret = %ld!\n",
 			PTR_ERR(tcm_hcd->pinctrl));
 	} else {
 		tcm_hcd->pins_default =
 			pinctrl_lookup_state(tcm_hcd->pinctrl, "default");
 		if (IS_ERR(tcm_hcd->pins_default))
-			LOGE(&pdev->dev,"Cannot find pinctrl default %d!\n",
+			LOGE(&pdev->dev,"Cannot find pinctrl default %ld!\n",
 				PTR_ERR(tcm_hcd->pins_default));
 		else
 			pinctrl_select_state(tcm_hcd->pinctrl,
@@ -6188,7 +6183,7 @@ static int syna_tcm_probe(struct platform_device *pdev)
 	p_xiaomi_touch_interfaces->touch_vendor_read = syna_tcm_touch_vendor_read;
 	tcm_hcd->syna_tcm_class = get_xiaomi_touch_class();
 #else
-	tcm_hcd->syna_tcm_class = class_create(THIS_MODULE, "touch");
+	tcm_hcd->syna_tcm_class = class_create("touch");
 #endif
 
 	/*tcm_hcd->syna_tcm_dev =
@@ -6394,7 +6389,7 @@ err_alloc_mem:
 	return retval;
 }
 
-static int syna_tcm_remove(struct platform_device *pdev)
+static void syna_tcm_remove(struct platform_device *pdev)
 {
 	int idx;
 	struct syna_tcm_module_handler *mod_handler;
@@ -6513,14 +6508,12 @@ static int syna_tcm_remove(struct platform_device *pdev)
 	tcm_hcd = NULL;
 	gloab_tcm_hcd = NULL;
 
-	return 0;
 }
 
 static void syna_tcm_shutdown(struct platform_device *pdev)
 {
-	int retval;
 
-	retval = syna_tcm_remove(pdev);
+	syna_tcm_remove(pdev);
 }
 
 #ifdef CONFIG_PM

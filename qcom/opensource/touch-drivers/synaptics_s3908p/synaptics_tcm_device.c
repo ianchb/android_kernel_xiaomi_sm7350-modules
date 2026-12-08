@@ -238,12 +238,7 @@ static int device_capture_touch_report_config(unsigned int count)
 	return 0;
 }
 
-#ifdef HAVE_UNLOCKED_IOCTL
 static long device_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
-#else
-static int device_ioctl(struct inode *inp, struct file *filp, unsigned int cmd,
-		unsigned long arg)
-#endif
 {
 	int retval;
 	struct syna_tcm_hcd *tcm_hcd = device_hcd->tcm_hcd;
@@ -491,7 +486,7 @@ static int device_release(struct inode *inp, struct file *filp)
 	return 0;
 }
 
-static char *device_devnode(struct device *dev, umode_t *mode)
+static char *device_devnode(const struct device *dev, umode_t *mode)
 {
 	if (!mode)
 		return NULL;
@@ -509,7 +504,7 @@ static int device_create_class(void)
 	if (device_hcd->class != NULL)
 		return 0;
 
-	device_hcd->class = class_create(THIS_MODULE, PLATFORM_DRIVER_NAME);
+	device_hcd->class = class_create(PLATFORM_DRIVER_NAME);
 
 	if (IS_ERR(device_hcd->class)) {
 		LOGE(tcm_hcd->pdev->dev.parent,
@@ -524,13 +519,9 @@ static int device_create_class(void)
 
 static const struct file_operations device_fops = {
 	.owner = THIS_MODULE,
-#ifdef HAVE_UNLOCKED_IOCTL
 	.unlocked_ioctl = device_ioctl,
-#ifdef HAVE_COMPAT_IOCTL
+#ifdef CONFIG_COMPAT
 	.compat_ioctl = device_ioctl,
-#endif
-#else
-	.ioctl = device_ioctl,
 #endif
 	.llseek = device_llseek,
 	.read = device_read,

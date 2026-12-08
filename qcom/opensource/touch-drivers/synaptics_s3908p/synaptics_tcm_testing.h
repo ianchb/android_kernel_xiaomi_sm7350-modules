@@ -39,7 +39,6 @@
 
 #define ABS(x)           (((x) < 0) ? (-(x)) : (x))
 #define DATA_SIZE_MAX    (30)
-#define SAVE_BUF_SIZE    (4096*2)
 #define RESULT_INFO_LEN  (200)
 
 #define PT1_PT3_LIMITS_BYTES_SIZE  (8)
@@ -57,10 +56,6 @@
 #define CSV_PT22_TESTING_LIMITS_MAX        "PT22_Trans_raw_cap_test_max"
 #define CSV_GAP_DIFF_TESTING_LIMITS_MAX    "Gap_Diff_test_max"
 
-#define TESTING_RESULT_IN_CSV      (1)
-#if TESTING_RESULT_IN_CSV
-#define SYNA_TCM_TESTING_RESULT_SAVE_PATH  "/data/k9b_tp_test_result.csv"
-#endif
 
 static inline void uint_to_le1(unsigned char *dest, unsigned int val)
 {
