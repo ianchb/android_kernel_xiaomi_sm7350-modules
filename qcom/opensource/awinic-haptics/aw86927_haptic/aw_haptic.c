@@ -1,3 +1,4 @@
+#include <linux/pinctrl/consumer.h>
 /*
 
  * aw_haptic.c
@@ -999,9 +1000,7 @@ static int awinic_parse_dt(struct awinic *awinic, struct device *dev,
 
  ******************************************************/
 
-static int awinic_i2c_probe(struct i2c_client *i2c,
-
-			    const struct i2c_device_id *id)
+static int awinic_i2c_probe(struct i2c_client *i2c)
 
 {
 
@@ -1183,7 +1182,7 @@ static int awinic_i2c_probe(struct i2c_client *i2c,
 
 		ret = devm_gpio_request_one(&i2c->dev, awinic->irq_gpio,
 
-					    GPIOF_DIR_IN, "awinic_int");
+					    GPIOF_IN, "awinic_int");
 
 		if (ret) {
 
@@ -1219,13 +1218,7 @@ static int awinic_i2c_probe(struct i2c_client *i2c,
 
 		if (awinic->aw8697 == NULL) {
 
-			if (gpio_is_valid(awinic->irq_gpio))
 
-				devm_gpio_free(&i2c->dev, awinic->irq_gpio);
-
-			if (gpio_is_valid(awinic->reset_gpio))
-
-				devm_gpio_free(&i2c->dev, awinic->reset_gpio);
 
 			devm_kfree(&i2c->dev, awinic);
 
@@ -1413,13 +1406,7 @@ static int awinic_i2c_probe(struct i2c_client *i2c,
 
 		if (awinic->aw86927 == NULL) {
 
-			if (gpio_is_valid(awinic->irq_gpio))
 
-				devm_gpio_free(&i2c->dev, awinic->irq_gpio);
-
-			if (gpio_is_valid(awinic->reset_gpio))
-
-				devm_gpio_free(&i2c->dev, awinic->reset_gpio);
 
 			devm_kfree(&i2c->dev, awinic);
 
@@ -1714,15 +1701,9 @@ err_aw8697_parse_dt:
 
 err_id:
 
-	if (gpio_is_valid(awinic->irq_gpio))
-
-		devm_gpio_free(&i2c->dev, awinic->irq_gpio);
 
 err_irq_gpio_request:
 
-	if (gpio_is_valid(awinic->reset_gpio))
-
-		devm_gpio_free(&i2c->dev, awinic->reset_gpio);
 
 err_reset_gpio_request:
 
@@ -1742,7 +1723,7 @@ err_parse_dt:
 
 
 
-static int awinic_i2c_remove(struct i2c_client *i2c)
+static void awinic_i2c_remove(struct i2c_client *i2c)
 
 {
 
@@ -1770,13 +1751,7 @@ static int awinic_i2c_remove(struct i2c_client *i2c)
 
 			      awinic->aw8697);
 
-		if (gpio_is_valid(awinic->aw8697->irq_gpio))
 
-			devm_gpio_free(&i2c->dev, awinic->aw8697->irq_gpio);
-
-		if (gpio_is_valid(awinic->aw8697->reset_gpio))
-
-			devm_gpio_free(&i2c->dev, awinic->aw8697->reset_gpio);
 
 		if (awinic->aw8697 != NULL) {
 
@@ -1804,13 +1779,7 @@ static int awinic_i2c_remove(struct i2c_client *i2c)
 
 			      awinic->aw86927);
 
-		if (gpio_is_valid(awinic->aw86927->irq_gpio))
 
-			devm_gpio_free(&i2c->dev, awinic->aw86927->irq_gpio);
-
-		if (gpio_is_valid(awinic->aw86927->reset_gpio))
-
-			devm_gpio_free(&i2c->dev, awinic->aw86927->reset_gpio);
 
 		if (awinic->aw86927 != NULL) {
 
@@ -1828,7 +1797,7 @@ static int awinic_i2c_remove(struct i2c_client *i2c)
 
 		aw_err("%s no chip\n", __func__);
 
-		return -ERANGE;
+		return;
 
 	}
 
@@ -1840,7 +1809,6 @@ static int awinic_i2c_remove(struct i2c_client *i2c)
 
 	aw_info("%s exit\n", __func__);
 
-	return 0;
 
 }
 

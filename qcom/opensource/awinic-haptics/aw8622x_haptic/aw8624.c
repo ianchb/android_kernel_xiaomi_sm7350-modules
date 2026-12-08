@@ -1,3 +1,4 @@
+#include <linux/vmalloc.h>
 /*
  * aw8624.c   aw8624 haptic module
  *
@@ -391,7 +392,7 @@ static int aw8624_rtp_update(struct aw8624 *aw8624)
 {
 	pr_info("%s: enter\n", __func__);
 
-	return request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
+	return request_firmware_nowait(THIS_MODULE, true,
 				       aw8624_rtp_name[aw8624->rtp_file_num],
 				       aw8624->dev, GFP_KERNEL, aw8624,
 				       aw8624_rtp_loaded);
@@ -527,7 +528,7 @@ static int aw8624_ram_update(struct aw8624 *aw8624)
 {
 	aw8624->ram_init = 0;
 	aw8624->rtp_init = 0;
-	return request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
+	return request_firmware_nowait(THIS_MODULE, true,
 				       aw8624_ram_name, aw8624->dev, GFP_KERNEL,
 				       aw8624, aw8624_ram_loaded);
 }
@@ -559,10 +560,7 @@ int aw8624_ram_init(struct aw8624 *aw8624)
 	aw8624->rtp_init = 0;
 
 	pr_info("%s enter.\n",__func__);
-	if(aw8624_ram_data == NULL){
-		pr_err("%s: failed to read %s\n", __func__, aw8624_ram_name);
-		return -1;
-	}
+
 
     /* check sum */
 	for (i = 2; i < sizeof(aw8624_ram_data); i++) {
@@ -1226,8 +1224,7 @@ static int aw8624_haptic_rtp_init(struct aw8624 *aw8624)
 	bool rtp_start = true;
 
 	pr_debug("%s: enter\n", __func__);
-	pm_qos_add_request(&pm_qos_req_vb, PM_QOS_CPU_DMA_LATENCY,
-			   PM_QOS_VALUE_VB);
+	cpu_latency_qos_add_request(&pm_qos_req_vb, PM_QOS_VALUE_VB);
 	aw8624->rtp_cnt = 0;
 	if (aw8624->irq_sts_flag) {
 		disable_irq(gpio_to_irq(aw8624->irq_gpio));
@@ -1275,7 +1272,7 @@ static int aw8624_haptic_rtp_init(struct aw8624 *aw8624)
 	}
 
 	pr_debug("%s: exit\n", __func__);
-	pm_qos_remove_request(&pm_qos_req_vb);
+	cpu_latency_qos_remove_request(&pm_qos_req_vb);
 	return 0;
 #endif
 }
@@ -1528,8 +1525,7 @@ static int aw8624_rtp_osc_calibration(struct aw8624 *aw8624)
 	}
 	/* haptic start */
 	aw8624_haptic_start(aw8624);
-	pm_qos_add_request(&pm_qos_req_vb, PM_QOS_CPU_DMA_LATENCY,
-			   PM_QOS_VALUE_VB);
+	cpu_latency_qos_add_request(&pm_qos_req_vb, PM_QOS_VALUE_VB);
 	while (1) {
 		if (!aw8624_haptic_rtp_get_fifo_afi(aw8624)) {
 			pr_info
@@ -1574,7 +1570,7 @@ static int aw8624_rtp_osc_calibration(struct aw8624 *aw8624)
 			break;
 		}
 	}
-	pm_qos_remove_request(&pm_qos_req_vb);
+	cpu_latency_qos_remove_request(&pm_qos_req_vb);
 	if (!aw8624->irq_sts_flag) {
 		enable_irq(gpio_to_irq(aw8624->irq_gpio));
 		aw8624->irq_sts_flag = 1;

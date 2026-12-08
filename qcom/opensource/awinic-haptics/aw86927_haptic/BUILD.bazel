@@ -1,0 +1,12 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
+
+ddk_module(
+    name = "lahaina_perf_aw86927",
+    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    srcs = glob(["*.c", "*.h"]),
+    deps = [
+        "//soc-repo:all_headers",
+        "//soc-repo:lahaina_perf/drivers/misc/mmhardware_others",
+    ],
+    out = "aw8697-haptic.ko",
+)

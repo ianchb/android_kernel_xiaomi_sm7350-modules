@@ -1,3 +1,5 @@
+#include <linux/pinctrl/consumer.h>
+#include <linux/vmalloc.h>
 /*
  * aw8624.c   aw8624 haptic module
  *
@@ -385,7 +387,7 @@ static int aw8624_rtp_update(struct aw8624 *aw8624)
 {
 	pr_info("%s: enter\n", __func__);
 
-	return request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
+	return request_firmware_nowait(THIS_MODULE, true,
 				       aw8624_rtp_name[aw8624->rtp_file_num],
 				       aw8624->dev, GFP_KERNEL, aw8624,
 				       aw8624_rtp_loaded);
@@ -554,7 +556,7 @@ static int aw8624_ram_update(struct aw8624 *aw8624)
 {
 	aw8624->ram_init = 0;
 	aw8624->rtp_init = 0;
-	return request_firmware_nowait(THIS_MODULE, FW_ACTION_HOTPLUG,
+	return request_firmware_nowait(THIS_MODULE, true,
 				       aw8624_ram_name, aw8624->dev, GFP_KERNEL,
 				       aw8624, aw8624_ram_loaded);
 }
@@ -790,7 +792,7 @@ static int aw8624_haptic_set_gain(struct aw8624 *aw8624, unsigned char gain)
 		comp_gain = gain * AW8624_VBAT_REFER / aw8624->vbat;
 		if (comp_gain > (128 * AW8624_VBAT_REFER / AW8624_VBAT_MIN)) {
 			comp_gain = 128 * AW8624_VBAT_REFER / AW8624_VBAT_MIN;
-			pr_debug("%s: comp gain limit is %d ", comp_gain);
+			pr_debug("%s: comp gain limit is %d ", __func__, comp_gain);
 		}
 		pr_info("%s: enable vbat comp, level = %x comp level = %x", __func__,
 			   gain, comp_gain);
@@ -1176,8 +1178,7 @@ static int aw8624_haptic_rtp_init(struct aw8624 *aw8624)
 	bool rtp_start = true;
 
 	pr_debug("%s: enter\n", __func__);
-	pm_qos_add_request(&pm_qos_req_vb, PM_QOS_CPU_DMA_LATENCY,
-			   PM_QOS_VALUE_VB);
+	cpu_latency_qos_add_request(&pm_qos_req_vb, PM_QOS_VALUE_VB);
 	aw8624->rtp_cnt = 0;
 	if (aw8624->irq_sts_flag) {
 		disable_irq(gpio_to_irq(aw8624->irq_gpio));
@@ -1225,7 +1226,7 @@ static int aw8624_haptic_rtp_init(struct aw8624 *aw8624)
 	}
 
 	pr_debug("%s: exit\n", __func__);
-	pm_qos_remove_request(&pm_qos_req_vb);
+	cpu_latency_qos_remove_request(&pm_qos_req_vb);
 	return 0;
 #endif
 }
@@ -1478,8 +1479,7 @@ static int aw8624_rtp_osc_calibration(struct aw8624 *aw8624)
 	}
 	/* haptic start */
 	aw8624_haptic_start(aw8624);
-	pm_qos_add_request(&pm_qos_req_vb, PM_QOS_CPU_DMA_LATENCY,
-			   PM_QOS_VALUE_VB);
+	cpu_latency_qos_add_request(&pm_qos_req_vb, PM_QOS_VALUE_VB);
 	while (1) {
 		if (!aw8624_haptic_rtp_get_fifo_afi(aw8624)) {
 			pr_info
@@ -1524,7 +1524,7 @@ static int aw8624_rtp_osc_calibration(struct aw8624 *aw8624)
 			break;
 		}
 	}
-	pm_qos_remove_request(&pm_qos_req_vb);
+	cpu_latency_qos_remove_request(&pm_qos_req_vb);
 	if (!aw8624->irq_sts_flag) {
 		enable_irq(gpio_to_irq(aw8624->irq_gpio));
 		aw8624->irq_sts_flag = 1;
@@ -2789,9 +2789,9 @@ static int aw8624_parse_dt(struct device *dev, struct aw8624 *aw8624,
 			       __func__);
 		}
 		printk
-		    ("%s: %d  effect->pattern_length=%d  effect->pattern=%d \n",
+		    ("%s: %d  effect->pattern_length=%d  effect->pattern=%p \n",
 		     __func__, __LINE__, effect->pattern_length,
-		     (int)effect->pattern);
+		     effect->pattern);
 
 		effect->play_rate_us = config->play_rate_us;
 		rc = of_property_read_u32(child_node, "qcom,wf-play-rate-us",
@@ -3143,7 +3143,7 @@ static void aw8624_haptics_set_gain_work_routine(struct work_struct *work)
 		comp_level = aw8624->level * AW8624_VBAT_REFER / aw8624->vbat;
 		if (comp_level > (128 * AW8624_VBAT_REFER / AW8624_VBAT_MIN)) {
 			comp_level = 128 * AW8624_VBAT_REFER / AW8624_VBAT_MIN;
-			pr_debug("%s: comp level limit is %d ", comp_level);
+			pr_debug("%s: comp level limit is %d ", __func__, comp_level);
 		}
 		pr_info("%s: enable vbat comp, level = %x comp level = %x", __func__,
 			   aw8624->level, comp_level);
@@ -4337,7 +4337,7 @@ static struct attribute_group aw8624_vibrator_attribute_group = {
  *
  ******************************************************/
 static int
-aw8624_i2c_probe(struct i2c_client *i2c, const struct i2c_device_id *id)
+aw8624_i2c_probe(struct i2c_client *i2c)
 {
 	struct aw8624 *aw8624;
 	struct input_dev *input_dev;
@@ -4427,7 +4427,7 @@ aw8624_i2c_probe(struct i2c_client *i2c, const struct i2c_device_id *id)
 
 	if (gpio_is_valid(aw8624->irq_gpio)) {
 		ret = devm_gpio_request_one(&i2c->dev, aw8624->irq_gpio,
-					    GPIOF_DIR_IN, "aw8624_int");
+					    GPIOF_IN, "aw8624_int");
 		if (ret) {
 			dev_err(&i2c->dev, "%s: int request failed\n",
 				__func__);
@@ -4540,11 +4540,7 @@ destroy_ff:
 	input_ff_destroy(aw8624->input_dev);
 err_irq:
 err_id:
-	if (gpio_is_valid(aw8624->irq_gpio))
-		devm_gpio_free(&i2c->dev, aw8624->irq_gpio);
 err_irq_gpio_request:
-	if (gpio_is_valid(aw8624->reset_gpio))
-		devm_gpio_free(&i2c->dev, aw8624->reset_gpio);
 err_reset_gpio_request:
 err_parse_dt:
 	device_init_wakeup(aw8624->dev, false);
@@ -4553,7 +4549,7 @@ err_parse_dt:
 	return ret;
 }
 
-static int aw8624_i2c_remove(struct i2c_client *i2c)
+static void aw8624_i2c_remove(struct i2c_client *i2c)
 {
 	struct aw8624 *aw8624 = i2c_get_clientdata(i2c);
 
@@ -4563,10 +4559,6 @@ static int aw8624_i2c_remove(struct i2c_client *i2c)
 
 	devm_free_irq(&i2c->dev, gpio_to_irq(aw8624->irq_gpio), aw8624);
 
-	if (gpio_is_valid(aw8624->irq_gpio))
-		devm_gpio_free(&i2c->dev, aw8624->irq_gpio);
-	if (gpio_is_valid(aw8624->reset_gpio))
-		devm_gpio_free(&i2c->dev, aw8624->reset_gpio);
 	if (aw8624 != NULL) {
 		flush_workqueue(aw8624->work_queue);
 		destroy_workqueue(aw8624->work_queue);
@@ -4575,7 +4567,6 @@ static int aw8624_i2c_remove(struct i2c_client *i2c)
 	devm_kfree(&i2c->dev, aw8624);
 	aw8624 = NULL;
 
-	return 0;
 }
 
 static const struct i2c_device_id aw8624_i2c_id[] = {
@@ -4609,7 +4600,7 @@ static int __init aw8624_i2c_init(void)
 
 	ret = i2c_add_driver(&aw8624_i2c_driver);
 	if (ret) {
-		pr_err("%s: fail to add aw8624 device into i2c\n");
+		pr_err("%s: fail to add aw8624 device into i2c\n", __func__);
 		return ret;
 	}
 
