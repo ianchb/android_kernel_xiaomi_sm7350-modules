@@ -4,7 +4,7 @@ package(
     ],
 )
 
-load("//build/kernel/kleaf:kernel.bzl", "ddk_headers")
+load("//build/kernel/kleaf:kernel.bzl", "ddk_headers", "ddk_module")
 
 ddk_headers(
     name = "audio_common_headers",
@@ -54,3 +54,19 @@ load(":build/lahaina.bzl", "define_lahaina")
 define_lahaina()
 
 
+
+
+ddk_module(
+    name = "lahaina_perf_tfa98xx_dlkm",
+    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    srcs = glob(["asoc/codecs/tfa98xx/inc/*.h"]) + [
+        "asoc/codecs/tfa98xx/src/tfa98xx.c",
+        "asoc/codecs/tfa98xx/src/tfa_container.c",
+        "asoc/codecs/tfa98xx/src/tfa_dsp.c",
+        "asoc/codecs/tfa98xx/src/tfa_init.c",
+    ],
+    includes = ["asoc/codecs/tfa98xx/inc"],
+    deps = [":audio_headers", ":lahaina_perf_platform_dlkm"],
+    local_defines = ["CONFIG_TARGET_PRODUCT_RENOIR"],
+    out = "tfa98xx_dlkm.ko",
+)
