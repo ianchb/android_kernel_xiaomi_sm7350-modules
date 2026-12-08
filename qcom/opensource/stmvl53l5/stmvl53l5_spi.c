@@ -13,7 +13,7 @@
 */
 
 #include <linux/spi/spi.h>
-#include <stddef.h>
+#include <linux/stddef.h>
 
 #include "stmvl53l5_spi.h"
 

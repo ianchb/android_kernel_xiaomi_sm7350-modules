@@ -72,6 +72,7 @@ static uint8_t spi_driver_registered = 0;
 static uint8_t misc_registered = 0;
 
 static struct spi_data_t spi_data;
+static DEFINE_MUTEX(stmvl53l5_lock);
 
 // ------- i2c ---------------------------
 static const struct i2c_device_id stmvl53l5_i2c_id[] = {
@@ -86,6 +87,7 @@ static const struct spi_device_id stmvl53l5_spi_id[] = {
 };
 
 MODULE_DEVICE_TABLE(i2c, stmvl53l5_i2c_id);
+MODULE_DEVICE_TABLE(spi, stmvl53l5_spi_id);
 
 static const struct of_device_id st_tof_of_match[] = {
 	{
@@ -103,150 +105,94 @@ static struct i2c_client *stmvl53l5_i2c_client = NULL;
 static struct regulator *p_3v0_vreg = NULL;
 static struct regulator *p_1v8_vreg = NULL;
 
-static int enable_regulator_1V8(struct device *dev, struct regulator **pp_vreg)
+static int enable_rail(struct device *dev, const char *name, int uv,
+		       struct regulator **rail)
 {
-	int ret_source = 0;
-	int ret_enable = 0;
-	*pp_vreg = regulator_get(dev, "_1P8_power");
-	if (IS_ERR(*pp_vreg)) {
-		pr_err("stmvl53l5 : Error at %s(%d)\n", __func__, __LINE__);
-		ret_source = PTR_ERR(*pp_vreg);
-		goto put_regulator;
-	} else {
-		pr_info("stmvl53l5 : 1P8 successful found\n");
-	}
-	ret_source = regulator_set_voltage(*pp_vreg, 1800000, 1800000);
+	struct regulator *reg;
+	int ret;
 
-	if (ret_source) {
-		pr_err("stmvl53l5 : Error at %s(%d)\n", __func__, __LINE__);
-		goto put_regulator;
-	}
-	ret_source = regulator_set_load(*pp_vreg, 85000);
-	if (ret_source) {
-		pr_err("stmvl53l5 : Error at %s(%d)\n", __func__, __LINE__);
-		goto put_regulator;
-	}
-	ret_enable = regulator_enable(*pp_vreg);
-	if (ret_enable) {
-		pr_err("stmvl53l5 : Error at %s(%d)\n", __func__, __LINE__);
-		goto disable_regulator;
-	}
+	reg = regulator_get(dev, name);
+	if (IS_ERR(reg))
+		return PTR_ERR(reg);
 
-disable_regulator:
-	if(ret_enable) {
-		regulator_disable(*pp_vreg);
-		regulator_set_load(*pp_vreg, 0);
-		regulator_set_voltage(*pp_vreg, 0, 1800000);
-	}
-put_regulator:
-	if (ret_enable || ret_source) {
-		regulator_put(*pp_vreg);
-		*pp_vreg = NULL;
-	}
-	return ret_enable || ret_source;
+	ret = regulator_set_voltage(reg, uv, uv);
+	if (ret)
+		goto put;
+	ret = regulator_set_load(reg, 85000);
+	if (ret)
+		goto reset_voltage;
+	ret = regulator_enable(reg);
+	if (ret)
+		goto reset_load;
+
+	*rail = reg;
+	return 0;
+
+reset_load:
+	regulator_set_load(reg, 0);
+reset_voltage:
+	regulator_set_voltage(reg, 0, uv);
+put:
+	regulator_put(reg);
+	return ret;
 }
 
-static int enable_regulator_3V0(struct device *dev, struct regulator **pp_vreg)
+static void disable_rail(struct regulator **rail, int uv)
 {
-	int ret_source = 0;
-	int ret_enable = 0;
-	*pp_vreg = regulator_get(dev, "_3P0_power");
-	if (IS_ERR(*pp_vreg)) {
-		pr_err("stmvl53l5 : Error at %s(%d)\n", __func__, __LINE__);
-		ret_source = PTR_ERR(*pp_vreg);
-		goto put_regulator;
-	} else {
-		pr_info("stmvl53l5 : 3P0 successful found\n");
-	}
-	ret_source = regulator_set_voltage(*pp_vreg, 3008000, 3008000);
-
-	if (ret_source) {
-		pr_err("stmvl53l5 : Error at %s(%d)\n", __func__, __LINE__);
-		goto put_regulator;
-	}
-	ret_source = regulator_set_load(*pp_vreg, 85000);
-	if (ret_source) {
-		pr_err("stmvl53l5 : Error at %s(%d)\n", __func__, __LINE__);
-		goto put_regulator;
-	}
-	ret_enable = regulator_enable(*pp_vreg);
-	if (ret_enable) {
-		pr_err("stmvl53l5 : Error at %s(%d)\n", __func__, __LINE__);
-		goto disable_regulator;
-	}
-
-disable_regulator:
-	if(ret_enable) {
-		regulator_disable(*pp_vreg);
-		regulator_set_load(*pp_vreg, 0);
-		regulator_set_voltage(*pp_vreg, 0, 3008000);
-	}
-put_regulator:
-	if (ret_enable || ret_source) {
-		regulator_put(*pp_vreg);
-		*pp_vreg = NULL;
-	}
-	return ret_enable || ret_source;
+	if (!*rail)
+		return;
+	regulator_disable(*rail);
+	regulator_set_load(*rail, 0);
+	regulator_set_voltage(*rail, 0, uv);
+	regulator_put(*rail);
+	*rail = NULL;
 }
 
 static int enable_power(struct spi_device *spi)
 {
-	int ret = -1;
-	ret = enable_regulator_3V0(&spi->dev,&p_3v0_vreg);
-	ret |= enable_regulator_1V8(&spi->dev,&p_1v8_vreg);
+	int ret;
+
+	ret = enable_rail(&spi->dev, "_3P0_power", 3008000, &p_3v0_vreg);
+	if (ret)
+		return ret;
+	ret = enable_rail(&spi->dev, "_1P8_power", 1800000, &p_1v8_vreg);
+	if (ret)
+		disable_rail(&p_3v0_vreg, 3008000);
 	return ret;
 }
 
 static void disable_power(void)
 {
-	regulator_disable(p_1v8_vreg);
-	regulator_set_load(p_1v8_vreg, 0);
-	regulator_set_voltage(p_1v8_vreg, 0, 1800000);
-	regulator_put(p_1v8_vreg);
-	p_1v8_vreg = NULL;
-
-	regulator_disable(p_3v0_vreg);
-	regulator_set_load(p_3v0_vreg, 0);
-	regulator_set_voltage(p_3v0_vreg, 0, 3008000);
-	regulator_put(p_3v0_vreg);
-	p_3v0_vreg = NULL;
+	disable_rail(&p_1v8_vreg, 1800000);
+	disable_rail(&p_3v0_vreg, 3008000);
 }
 
 static int stmvl53l5_open(struct inode *inode, struct file *file)
 {
-	printk("stmvl53l5 : %s(%d)\n", __func__, __LINE__);
-	if (unlikely(spi_data.nusers >= SHRT_MAX)) {
-		dev_err(&spi_data.device->dev, "device busy\n");
-		return -EBUSY;
-	}
-	mutex_lock(&spi_data.mutex);
-	/*if (spi_data.nusers == 0) {
-		regulator_enable(p_3v0_vreg);
-		regulator_enable(p_1v8_vreg);
-	}*/
-	spi_data.nusers++;
-	printk("stmvl53l5_open : spi_data.nusers = %u\n", spi_data.nusers);
-	mutex_unlock(&spi_data.mutex);
+	int ret = 0;
 
-	return 0;
+	mutex_lock(&stmvl53l5_lock);
+	if (!misc_registered)
+		ret = -ENODEV;
+	else if (spi_data.nusers >= SHRT_MAX)
+		ret = -EBUSY;
+	else
+		spi_data.nusers++;
+	mutex_unlock(&stmvl53l5_lock);
+
+	return ret;
 }
 
 static int stmvl53l5_release(struct inode *inode, struct file *file)
 {
-	printk("stmvl53l5 : %s(%d)\n", __func__, __LINE__);
-	mutex_lock(&spi_data.mutex);
-	printk("stmvl53l5_release : spi_data.nusers = %u\n", spi_data.nusers);
+	mutex_lock(&stmvl53l5_lock);
 	spi_data.nusers--;
-	/*if (spi_data.nusers == 0) {
-		regulator_disable(p_1v8_vreg);
-		regulator_disable(p_3v0_vreg);
-	}*/
-	mutex_unlock(&spi_data.mutex);
+	mutex_unlock(&stmvl53l5_lock);
 
 	return 0;
 }
 
-static long stmvl53l5_ioctl(struct file *file,
+static long stmvl53l5_transfer(struct file *file,
 		unsigned int cmd, unsigned long arg)
 {
 	struct i2c_msg st_i2c_message;
@@ -384,6 +330,19 @@ static long stmvl53l5_ioctl(struct file *file,
 	return 0;
 }
 
+static long stmvl53l5_ioctl(struct file *file, unsigned int cmd,
+			    unsigned long arg)
+{
+	long ret = -ENODEV;
+
+	mutex_lock(&stmvl53l5_lock);
+	if (misc_registered)
+		ret = stmvl53l5_transfer(file, cmd, arg);
+	mutex_unlock(&stmvl53l5_lock);
+
+	return ret;
+}
+
 static const struct file_operations stmvl53l5_ranging_fops = {
 	.owner 			= THIS_MODULE,
 	.unlocked_ioctl		= stmvl53l5_ioctl,
@@ -391,8 +350,7 @@ static const struct file_operations stmvl53l5_ranging_fops = {
 	.release 		= stmvl53l5_release,
 };
 
-static int stmvl53l5_i2c_probe(struct i2c_client *client,
-				const struct i2c_device_id *id)
+static int stmvl53l5_i2c_probe(struct i2c_client *client)
 {
 	int ret;
 	uint8_t page = 0, revision_id = 0, device_id = 0;
@@ -442,12 +400,11 @@ static int stmvl53l5_i2c_probe(struct i2c_client *client,
 	return ret;
 }
 
-static int stmvl53l5_i2c_remove(struct i2c_client *client)
+static void stmvl53l5_i2c_remove(struct i2c_client *client)
 {
 
 	if (raw_data_buffer)
 		kfree(raw_data_buffer);
-	return 0;
 }
 
 static struct i2c_driver stmvl53l5_i2c_driver = {
@@ -463,78 +420,87 @@ static struct i2c_driver stmvl53l5_i2c_driver = {
 
 static int stmvl53l5_spi_probe(struct spi_device *spi)
 {
-	int ret = -1;
-	uint8_t page = 0, revision_id = 0, device_id = 0;
+	u8 page = 0, revision_id, device_id;
+	int ret;
 
-	if(enable_power(spi)) {
-		pr_err("stmvl53l5: Error. Could not enable power, return -1\n");
-		return ret;
+	mutex_lock(&stmvl53l5_lock);
+	if (spi_data.device || spi_data.nusers) {
+		ret = -EBUSY;
+		goto unlock;
 	}
+
+	ret = enable_power(spi);
+	if (ret)
+		goto unlock;
 
 	i2c_not_spi = 0;
-	mutex_init(&spi_data.mutex);
-
 	spi_data.device = spi;
-	spi_data.device->mode |= SPI_CPHA;
-	spi_data.device->mode |= SPI_CPOL;
+	spi->mode |= SPI_MODE_3;
+	ret = spi_setup(spi);
+	if (ret)
+		goto power_off;
 
-	ret = stmvl53l5_spi_write(&spi_data, 0x7FFF, &page, 1);
-	ret |= stmvl53l5_spi_read(&spi_data, 0x00, &device_id, 1);
-	ret |= stmvl53l5_spi_read(&spi_data, 0x01, &revision_id, 1);
-
-	if ((device_id != 0xF0) || (revision_id != 0x02)) {
-		pr_err("stmvl53l5: Error. Could not read device and revision id registers\n");
-		ret = -1;
-		goto quitpower;
+	ret = stmvl53l5_spi_write(&spi_data, 0x7fff, &page, 1);
+	if (ret)
+		goto power_off;
+	ret = stmvl53l5_spi_read(&spi_data, 0x00, &device_id, 1);
+	if (ret)
+		goto power_off;
+	ret = stmvl53l5_spi_read(&spi_data, 0x01, &revision_id, 1);
+	if (ret)
+		goto power_off;
+	if (device_id != 0xf0 || revision_id != 0x02) {
+		dev_err(&spi->dev, "Unexpected device ID %#x revision %#x\n",
+			device_id, revision_id);
+		ret = -ENODEV;
+		goto power_off;
 	}
-	printk("stmvl53l5: device_id : 0x%x. revision_id : 0x%x\n", device_id, revision_id);
 
-	raw_data_buffer = kzalloc(VL53L5_COMMS_CHUNK_SIZE, GFP_DMA | GFP_KERNEL);
-	if (raw_data_buffer == NULL) {
+	raw_data_buffer = kmalloc(VL53L5_COMMS_CHUNK_SIZE, GFP_DMA | GFP_KERNEL);
+	if (!raw_data_buffer) {
 		ret = -ENOMEM;
-		goto quitpower;
+		goto power_off;
 	}
+
 	st_tof_miscdev.minor = MISC_DYNAMIC_MINOR;
 	st_tof_miscdev.name = "stmvl53l5";
 	st_tof_miscdev.fops = &stmvl53l5_ranging_fops;
 	st_tof_miscdev.mode = 0444;
 
 	ret = misc_register(&st_tof_miscdev);
-	if (ret) {
-		pr_err("stmvl53l5 : Failed to create misc device, err = %d\n", ret);
-		ret = -2;
-		goto quitmisc;
+	if (!ret) {
+		misc_registered = 1;
+		goto unlock;
 	}
+	kfree(raw_data_buffer);
+	raw_data_buffer = NULL;
 
-	misc_registered = 1;
-
-	/*regulator_disable(p_1v8_vreg);
-	regulator_disable(p_3v0_vreg);*/
-quitmisc:
-	if (ret == -2)
-		misc_deregister(&st_tof_miscdev);
-
-quitpower:
-	if(ret == -1 || ret == -2 || ret == -ENOMEM)
-		disable_power();
+power_off:
+	spi_data.device = NULL;
+	disable_power();
+unlock:
+	mutex_unlock(&stmvl53l5_lock);
 
 	return ret;
-
 }
 
-static int stmvl53l5_spi_remove(struct spi_device *device)
+static void stmvl53l5_spi_remove(struct spi_device *device)
 {
+	misc_deregister(&st_tof_miscdev);
 
-	if (raw_data_buffer)
-		kfree(raw_data_buffer);
+	mutex_lock(&stmvl53l5_lock);
+	misc_registered = 0;
+	spi_data.device = NULL;
+	kfree(raw_data_buffer);
+	raw_data_buffer = NULL;
 	disable_power();
-
-	return 0;
+	mutex_unlock(&stmvl53l5_lock);
 }
 
 static struct spi_driver stmvl53l5_spi_driver = {
 	.driver = {
 		.name   = STMVL53L5_DRV_NAME,
+		.of_match_table = st_tof_of_match,
 		.owner  = THIS_MODULE,
 	},
 	.probe  = stmvl53l5_spi_probe,
@@ -574,11 +540,6 @@ static void __exit st_tof_module_exit(void)
 {
 
 	printk("stmvl53l5 : module exit\n");
-
-	if (misc_registered) {
-		misc_deregister(&st_tof_miscdev);
-		misc_registered = 0;
-	}
 
 	if (spi_driver_registered) {
 		spi_unregister_driver(&stmvl53l5_spi_driver);
