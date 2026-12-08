@@ -1,0 +1,8 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
+
+ddk_module(
+    name = "lahaina_perf_fpc1020_tee",
+    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    srcs = ["fpc1020_tee.c"],
+    out = "fpc1020_tee.ko",
+)
