@@ -1,0 +1,8 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
+
+ddk_module(
+    name = "lahaina_perf_renoir_subsystem_loader",
+    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    srcs = ["renoir_subsystem_loader.c"],
+    out = "renoir_subsystem_loader.ko",
+)
