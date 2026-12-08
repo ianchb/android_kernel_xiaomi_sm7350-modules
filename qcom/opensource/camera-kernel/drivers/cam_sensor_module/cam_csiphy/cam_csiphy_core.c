@@ -5,7 +5,9 @@
  */
 
 #include <linux/module.h>
+#ifdef CONFIG_XIAOMI_CAMERA_HWID
 #include <linux/hwid.h>
+#endif
 
 #include <dt-bindings/msm-camera.h>
 
@@ -943,6 +945,7 @@ int32_t cam_csiphy_config_dev(struct csiphy_device *csiphy_dev,
 			return rc;
 		}
 
+#ifdef CONFIG_XIAOMI_CAMERA_HWID
 		//csiphy_3phase only
 		if (get_hw_version_platform() == HARDWARE_PROJECT_J18 ||
 				get_hw_version_platform() == HARDWARE_PROJECT_K2 ||
@@ -959,6 +962,7 @@ int32_t cam_csiphy_config_dev(struct csiphy_device *csiphy_dev,
 				}
 			}
 		}
+#endif
 	}
 
 	cam_csiphy_cphy_irq_config(csiphy_dev);

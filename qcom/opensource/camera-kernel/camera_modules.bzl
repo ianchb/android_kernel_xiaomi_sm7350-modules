@@ -58,7 +58,9 @@ def _define_module(target, variant):
         outs = ["{}_defconfig.generated".format(tv)],
         cmd = "cat $(SRCS) > $@",
     )
-    if target == "lahaina": deps.extend([])
+    xiaomi_hwid = target == "lahaina" and variant in ["perf", "consolidate"]
+    if xiaomi_hwid:
+        deps += ["//vendor/qcom/opensource/hwid:{}_hwid".format(tv)]
     ddk_module(
         name = "{}_camera".format(tv),
         out = "camera.ko",
@@ -303,7 +305,7 @@ def _define_module(target, variant):
         }) + select({
             ":haydn": ["TARGET_PRODUCT_HAYDN=1"],
             "//conditions:default": [],
-        }),
+        }) + (["CONFIG_XIAOMI_CAMERA_HWID"] if xiaomi_hwid else []),
         deps = base_deps + sun_deps + deps + select({
             "//build/kernel/kleaf:socrepo_true": [
                 "//vendor/qcom/opensource/synx-kernel:synx_headers",
