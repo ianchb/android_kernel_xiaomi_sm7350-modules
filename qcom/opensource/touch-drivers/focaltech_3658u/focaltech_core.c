@@ -2591,8 +2591,11 @@ static void fts_ts_remove(struct spi_device *spi)
 
 static const struct spi_device_id fts_ts_id[] = {
 	{FTS_DRIVER_NAME, 0},
+	{ "k9-spi", 0 },
 	{},
 };
+MODULE_DEVICE_TABLE(spi, fts_ts_id);
+
 static const struct of_device_id fts_dt_match[] = {
 	{.compatible = "xiaomi,k9-spi", },
 	{},
