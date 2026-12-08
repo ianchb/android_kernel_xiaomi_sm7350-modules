@@ -292,7 +292,7 @@ audio_modules.register(
     path = ASOC_CODECS_PATH,
     config_option = "CONFIG_SND_SOC_WCD_MBHC",
     srcs = ["wcd-mbhc-v2.c"],
-    deps = [":%b_swr_dlkm"],
+    deps = [":%b_swr_dlkm", ":%b_tx_macro_dlkm"],
     conditional_srcs = {
         "CONFIG_SND_SOC_WCD_MBHC_ADC": [
             "wcd-mbhc-adc.c"
