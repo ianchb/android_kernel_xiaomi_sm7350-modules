@@ -15,3 +15,11 @@ ddk_module(
     hdrs = [":hwid_headers"],
     out = "hwid.ko",
 )
+
+ddk_module(
+    name = "lahaina_consolidate_hwid",
+    kernel_build = "//soc-repo:lahaina_consolidate_base_kernel",
+    srcs = ["hwid.c"],
+    hdrs = [":hwid_headers"],
+    out = "hwid.ko",
+)
