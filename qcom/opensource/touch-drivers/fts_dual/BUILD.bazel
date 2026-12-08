@@ -1,0 +1,27 @@
+load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
+
+ddk_module(
+    name = "lahaina_perf_xiaomi_touch_dual",
+    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    srcs = ["xiaomi/xiaomi_touch.c", "xiaomi/xiaomi_touch.h"],
+    out = "xiaomi_touch.ko",
+)
+
+[
+    ddk_module(
+        name = "lahaina_perf_fts_v521_" + panel,
+        kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+        srcs = glob(
+            [panel + "/**/*.c", panel + "/**/*.h"],
+            exclude = [panel + "/fts_lib/ftsTime.c"],
+        ) + ["xiaomi/xiaomi_touch.h"],
+        deps = [
+            ":lahaina_perf_xiaomi_touch_dual",
+            "//soc-repo:all_headers",
+            "//vendor/qcom/opensource/display-drivers:lahaina_perf_msm_drm",
+            "//vendor/qcom/opensource/display-drivers:linux_includes",
+        ],
+        out = "fts_touch_" + suffix + ".ko",
+    )
+    for panel, suffix in [("primary", "pri"), ("secondary", "sec")]
+]

@@ -154,7 +154,7 @@ static const struct file_operations xiaomitouch_dev_fops = {
 	.unlocked_ioctl = xiaomi_touch_dev_ioctl,
 	.compat_ioctl = xiaomi_touch_dev_ioctl,
 	.release = xiaomi_touch_dev_release,
-	.llseek	= no_llseek,
+	.llseek	= noop_llseek,
 };
 
 static struct xiaomi_touch xiaomi_touch_dev = {
@@ -178,13 +178,13 @@ struct xiaomi_touch *xiaomi_touch_dev_get(int minor)
 		return NULL;
 }
 
-struct class *get_xiaomi_touch_class()
+struct class *get_xiaomi_touch_class(void)
 {
 	return xiaomi_touch_dev.class;
 }
 EXPORT_SYMBOL_GPL(get_xiaomi_touch_class);
 
-struct device *get_xiaomi_touch_dev()
+struct device *get_xiaomi_touch_dev(void)
 {
 	return xiaomi_touch_dev.dev;
 }
@@ -464,7 +464,7 @@ int copy_touch_rawdata(char *raw_base,  int len)
 }
 EXPORT_SYMBOL_GPL(copy_touch_rawdata);
 
-int update_touch_rawdata()
+int update_touch_rawdata(void)
 {
 	sysfs_notify(&xiaomi_touch_dev.dev->kobj, NULL,  "update_rawdata");
 
@@ -1017,7 +1017,7 @@ static int32_t event_show(struct seq_file *m, void *v)
 
 	if (event_info->state == EVENT_INIT)
 		return 0;
-	rtc_time_to_tm(event_info->touch_time.tv_sec, &tm);
+	rtc_time64_to_tm(event_info->touch_time.tv_sec, &tm);
 	seq_printf(m, "%d-%02d-%02d %02d:%02d:%02d.%09lu UTC Finger (%2d) %s\n",
 		tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
 		tm.tm_hour, tm.tm_min, tm.tm_sec, event_info->touch_time.tv_nsec,
@@ -1056,18 +1056,18 @@ void last_touch_events_collect(int slot, int state)
 	event_info = &event->touch_event_buf[event->head];
 	event_info->state = !!state ? EVENT_DOWN : EVENT_UP;
 	event_info->slot = slot;
-	getnstimeofday(&event_info->touch_time);
+	ktime_get_real_ts64(&event_info->touch_time);
 	event->head++;
 	event->head &= LAST_TOUCH_EVENTS_MAX - 1;
 }
 EXPORT_SYMBOL_GPL(last_touch_events_collect);
 
-struct file_operations last_touch_events_ops = {
-	.owner = THIS_MODULE,
-	.open = last_touch_events_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = seq_release,
+static const struct proc_ops last_touch_events_ops = {
+
+	.proc_open = last_touch_events_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = seq_release,
 };
 
 static const struct of_device_id xiaomi_touch_of_match[] = {
@@ -1110,7 +1110,6 @@ static int xiaomi_touch_probe(struct platform_device *pdev)
 		goto parse_dt_err;
 	}
 	pdata->phy_base = virt_to_phys(pdata->raw_data);
-	pr_info("%s: kernel base:%lld, phy base:%lld\n", __func__,	(unsigned long)pdata->raw_data, (unsigned long)pdata->phy_base);
 
 	pr_info("%s enter\n", __func__);
 
@@ -1127,7 +1126,7 @@ static int xiaomi_touch_probe(struct platform_device *pdev)
 	}
 
 	if (!xiaomi_touch_dev.class)
-		xiaomi_touch_dev.class = class_create(THIS_MODULE, "touch");
+		xiaomi_touch_dev.class = class_create("touch");
 
 	if (!xiaomi_touch_dev.class) {
 		pr_err("%s create device class err\n", __func__);
@@ -1207,7 +1206,7 @@ parse_dt_err:
 	return ret;
 }
 
-static int xiaomi_touch_remove(struct platform_device *pdev)
+static void xiaomi_touch_remove(struct platform_device *pdev)
 {
 	sysfs_remove_group(&xiaomi_touch_dev.dev->kobj, &xiaomi_touch_dev.attrs);
 	device_destroy(xiaomi_touch_dev.class, 'T');
@@ -1236,7 +1235,6 @@ static int xiaomi_touch_remove(struct platform_device *pdev)
 		touch_pdata->touch_data[1] = NULL;
 	}
 
-	return 0;
 }
 
 static struct platform_driver xiaomi_touch_device_driver = {

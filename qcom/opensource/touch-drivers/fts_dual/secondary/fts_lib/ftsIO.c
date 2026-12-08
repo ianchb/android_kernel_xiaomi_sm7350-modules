@@ -25,7 +25,7 @@
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <linux/string.h>
-#include <stdarg.h>
+#include <linux/stdarg.h>
 #include <linux/delay.h>
 #include <linux/ctype.h>
 #include <linux/of_gpio.h>
@@ -63,7 +63,7 @@ int openChannel(void *clt)
 	logError(0, "%s openChannel: SAD: %02X \n", tag, I2CSAD);
 #else
 	logError(1, "%s %s: spi_master: flags = %04X !\n", tag, __func__,
-		 ((struct spi_device *)client)->master->flags);
+		 ((struct spi_device *)client)->controller->flags);
 	logError(1,
 		 "%s %s: spi_device: max_speed = %d chip select = %02X bits_per_words = %d mode = %04X !\n",
 		 tag, __func__, ((struct spi_device *)client)->max_speed_hz,
@@ -101,7 +101,7 @@ int changeSAD(u8 sad)
 * Retrieve the pointer to the device struct of the IC
 * @return a the device struct pointer if client was previously set or NULL in all the other cases
 */
-struct device *getDev()
+struct device *getDev(void)
 {
 	if (client != NULL)
 		return &(getClient()->dev);
@@ -114,7 +114,7 @@ struct device *getDev()
 * Retrieve the pointer of the i2c_client struct representing the IC as i2c slave
 * @return client if it was previously set or NULL in all the other cases
 */
-struct i2c_client *getClient()
+struct i2c_client *getClient(void)
 {
 	if (client != NULL)
 		return (struct i2c_client *)client;
@@ -126,7 +126,7 @@ struct i2c_client *getClient()
 * Retrieve the pointer of the spi_device struct representing the IC as spi slave
 * @return client if it was previously set or NULL in all the other cases
 */
-struct spi_device *getClient()
+struct spi_device *getClient(void)
 {
 	if (client != NULL)
 		return (struct spi_device *)client;
@@ -162,7 +162,10 @@ int fts_read(u8 *outBuf, int byteToRead)
 	spi_message_init(&msg);
 
 	transfer[0].len = byteToRead;
-	transfer[0].delay_usecs = SPI_DELAY_CS;
+	transfer[0].delay = (struct spi_delay) {
+		.value = SPI_DELAY_CS,
+		.unit = SPI_DELAY_UNIT_USECS,
+	};
 	transfer[0].tx_buf = NULL;
 	transfer[0].rx_buf = outBuf;
 	spi_message_add_tail(&transfer[0], &msg);
@@ -228,7 +231,10 @@ int fts_writeRead(u8 *cmd, int cmdLength, u8 *outBuf, int byteToRead)
 	spi_message_add_tail(&transfer[0], &msg);
 
 	transfer[1].len = byteToRead;
-	transfer[1].delay_usecs = SPI_DELAY_CS;
+	transfer[1].delay = (struct spi_delay) {
+		.value = SPI_DELAY_CS,
+		.unit = SPI_DELAY_UNIT_USECS,
+	};
 	transfer[1].tx_buf = NULL;
 	transfer[1].rx_buf = outBuf;
 	spi_message_add_tail(&transfer[1], &msg);
@@ -281,7 +287,10 @@ int fts_write(u8 *cmd, int cmdLength)
 	spi_message_init(&msg);
 
 	transfer[0].len = cmdLength;
-	transfer[0].delay_usecs = SPI_DELAY_CS;
+	transfer[0].delay = (struct spi_delay) {
+		.value = SPI_DELAY_CS,
+		.unit = SPI_DELAY_UNIT_USECS,
+	};
 	transfer[0].tx_buf = cmd;
 	transfer[0].rx_buf = NULL;
 	spi_message_add_tail(&transfer[0], &msg);
@@ -484,7 +493,10 @@ int fts_writeFwCmd(u8 *cmd, int cmdLength)
 	spi_message_init(&msg);
 
 	transfer[0].len = cmdLength;
-	transfer[0].delay_usecs = SPI_DELAY_CS;
+	transfer[0].delay = (struct spi_delay) {
+		.value = SPI_DELAY_CS,
+		.unit = SPI_DELAY_UNIT_USECS,
+	};
 	transfer[0].tx_buf = cmd;
 	transfer[0].rx_buf = NULL;
 	spi_message_add_tail(&transfer[0], &msg);
@@ -569,7 +581,10 @@ int fts_writeThenWriteRead(u8 *writeCmd1, int writeCmdLength, u8 *readCmd1,
 	spi_message_add_tail(&transfer[1], &msg);
 
 	transfer[2].len = byteToRead;
-	transfer[2].delay_usecs = SPI_DELAY_CS;
+	transfer[2].delay = (struct spi_delay) {
+		.value = SPI_DELAY_CS,
+		.unit = SPI_DELAY_UNIT_USECS,
+	};
 	transfer[2].tx_buf = NULL;
 	transfer[2].rx_buf = outBuf;
 	spi_message_add_tail(&transfer[2], &msg);

@@ -33,6 +33,7 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/slab.h>
+#include <linux/vmalloc.h>
 #include <linux/input.h>
 #include <linux/input/mt.h>
 #include <linux/interrupt.h>
@@ -51,6 +52,7 @@
 
 #include <linux/gpio.h>
 #include <linux/of_gpio.h>
+#include <linux/pinctrl/consumer.h>
 #include <linux/regulator/consumer.h>
 
 #include <linux/notifier.h>
@@ -231,7 +233,7 @@ static ssize_t fts_fwupdate_store(struct device *dev,
 	mode[1] = 1;
 
 	/* reading out firmware upgrade parameters */
-	sscanf(buf, "%100s %d %d", path, &mode[0], &mode[1]);
+	sscanf(buf, "%99s %d %d", path, &mode[0], &mode[1]);
 	logError(1, "%s fts_fwupdate_store: mode = %s \n", tag, path);
 
 	ret = flashProcedure(path, mode[0], mode[1]);
@@ -3783,6 +3785,7 @@ static void fts_enter_pointer_event_handler(struct fts_ts_info *info,
 			__set_bit(touchId, &info->stylus_id);
 			break;
 		}
+		fallthrough;
 #endif
 	case TOUCH_TYPE_FINGER:
 		/*logError(0, "%s  %s : It is a finger!\n",tag,__func__); */
@@ -3819,38 +3822,38 @@ static void fts_enter_pointer_event_handler(struct fts_ts_info *info,
 		input_report_key(info->input_dev, BTN_TOOL_FINGER, 1);
 
 	/*input_report_abs(info->input_dev, ABS_MT_TRACKING_ID, touchId); */
-		input_report_abs(info->input_dev, ABS_MT_POSITION_X, x);
-		input_report_abs(info->input_dev, ABS_MT_POSITION_Y, y);
-		if (info->big_area_fod) {
-			input_report_abs(info->input_dev, ABS_MT_TOUCH_MAJOR, info->width_major);
-			input_report_abs(info->input_dev, ABS_MT_TOUCH_MINOR, info->width_minor);
-			input_report_abs(info->input_dev, ABS_MT_ORIENTATION, info->orientation);
-		}
-		input_report_abs(info->input_dev, ABS_MT_DISTANCE, distance);
+	input_report_abs(info->input_dev, ABS_MT_POSITION_X, x);
+	input_report_abs(info->input_dev, ABS_MT_POSITION_Y, y);
+	if (info->big_area_fod) {
+		input_report_abs(info->input_dev, ABS_MT_TOUCH_MAJOR, info->width_major);
+		input_report_abs(info->input_dev, ABS_MT_TOUCH_MINOR, info->width_minor);
+		input_report_abs(info->input_dev, ABS_MT_ORIENTATION, info->orientation);
+	}
+	input_report_abs(info->input_dev, ABS_MT_DISTANCE, distance);
 #ifdef FTS_FOD_AREA_REPORT
-		if (fts_is_in_fodarea(x, y) && !(info->fod_id & ~(1 << touchId))) {
-			__set_bit(touchId, &info->sleep_finger);
-			if (fts_fingerprint_is_enable()) {
-				info->fod_x = x;
-				info->fod_y = y;
-				info->fod_coordinate_update = true;
-				__set_bit(touchId, &info->fod_id);
-				input_report_abs(info->input_dev, ABS_MT_WIDTH_MINOR, info->fod_overlap);
-				if (!info->board->support_fod)
-					input_report_key(info->input_dev, BTN_INFO, 1);
-				logError(1,	"%s  %s :  FOD Press :%d, fod_id:%08x\n", tag, __func__, touchId, info->fod_id);
-			}
-		} else if (__test_and_clear_bit(touchId, &info->fod_id)) {
-			input_report_abs(info->input_dev, ABS_MT_WIDTH_MINOR, 0);
-			input_report_key(info->input_dev, BTN_INFO, 0);
-			info->fod_x = 0;
-			info->fod_y = 0;
-			info->fod_coordinate_update = false;
-			logError(1, "%s  %s :  FOD Release :%d\n", tag, __func__, touchId);
-			__clear_bit(touchId, &info->sleep_finger);
+	if (fts_is_in_fodarea(x, y) && !(info->fod_id & ~(1 << touchId))) {
+		__set_bit(touchId, &info->sleep_finger);
+		if (fts_fingerprint_is_enable()) {
+			info->fod_x = x;
+			info->fod_y = y;
+			info->fod_coordinate_update = true;
+			__set_bit(touchId, &info->fod_id);
+			input_report_abs(info->input_dev, ABS_MT_WIDTH_MINOR, info->fod_overlap);
+			if (!info->board->support_fod)
+				input_report_key(info->input_dev, BTN_INFO, 1);
+			logError(1,	"%s  %s :  FOD Press :%d, fod_id:%08x\n", tag, __func__, touchId, info->fod_id);
 		}
+	} else if (__test_and_clear_bit(touchId, &info->fod_id)) {
+		input_report_abs(info->input_dev, ABS_MT_WIDTH_MINOR, 0);
+		input_report_key(info->input_dev, BTN_INFO, 0);
+		info->fod_x = 0;
+		info->fod_y = 0;
+		info->fod_coordinate_update = false;
+		logError(1, "%s  %s :  FOD Release :%d\n", tag, __func__, touchId);
+		__clear_bit(touchId, &info->sleep_finger);
+	}
 #endif
-		input_sync(info->input_dev);
+	input_sync(info->input_dev);
 	dev_dbg(info->dev,
 		"%s  %s :  Event 0x%02x - ID[%d], (x, y, z) = (%3d, %3d, %3d) type = %d, size = %d, overlap:%d\n",
 		tag, __func__, *event, touchId, x, y, z, touchType, area_size,
@@ -3922,6 +3925,7 @@ static void fts_leave_pointer_event_handler(struct fts_ts_info *info,
 			__clear_bit(touchId, &info->stylus_id);
 			break;
 		}
+		fallthrough;
 #endif
 
 	case TOUCH_TYPE_FINGER:
@@ -7142,7 +7146,7 @@ static int parse_dt(struct device *dev, struct fts_hw_platform_data *bdata)
 	struct fts_config_info *config_info;
 	u32 temp_val;
 
-	bdata->irq_gpio = of_get_named_gpio_flags(np, "fts,irq-gpio", 0, NULL);
+	bdata->irq_gpio = of_get_named_gpio(np, "fts,irq-gpio", 0);
 
 	logError(0, "%s irq_gpio = %d\n", tag, bdata->irq_gpio);
 
@@ -7167,9 +7171,7 @@ static int parse_dt(struct device *dev, struct fts_hw_platform_data *bdata)
 	}
 
 	if (of_property_read_bool(np, "fts,reset-gpio-enable")) {
-		bdata->reset_gpio = of_get_named_gpio_flags(np,
-							    "fts,reset-gpio", 0,
-							    NULL);
+		bdata->reset_gpio = of_get_named_gpio(np, "fts,reset-gpio", 0);
 		logError(0, "%s reset_gpio =%d\n", tag, bdata->reset_gpio);
 	} else {
 		bdata->reset_gpio = GPIO_NOT_DEFINED;
@@ -7527,9 +7529,9 @@ out:
 	return retval;
 }
 
-static const struct file_operations fts_selftest_ops = {
-	.read = fts_selftest_read,
-	.write = fts_selftest_write,
+static const struct proc_ops fts_selftest_ops = {
+	.proc_read = fts_selftest_read,
+	.proc_write = fts_selftest_write,
 };
 
 static void *fts_datadump_seq_start(struct seq_file *m, loff_t *pos)
@@ -7636,12 +7638,11 @@ out:
 	return cnt1 + cnt2 + cnt3;
 }
 */
-static const struct file_operations fts_datadump_ops = {
-	.owner = THIS_MODULE,
-	.open = fts_datadump_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = seq_release,
+static const struct proc_ops fts_datadump_ops = {
+	.proc_open = fts_datadump_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = seq_release,
 };
 
 static int32_t fts_pure_raw_seq_show(struct seq_file *m, void *v)
@@ -7673,12 +7674,11 @@ static int fts_pure_raw_open(struct inode *inode, struct file *file)
 	return seq_open(file, &fts_pure_raw_seq_ops);
 };
 
-static const struct file_operations fts_pure_raw_ops = {
-	.owner = THIS_MODULE,
-	.open = fts_pure_raw_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = seq_release,
+static const struct proc_ops fts_pure_raw_ops = {
+	.proc_open = fts_pure_raw_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = seq_release,
 };
 
 #define TP_INFO_MAX_LENGTH 50
@@ -7703,8 +7703,8 @@ static ssize_t fts_fw_version_read(struct file *file, char __user *buf,
 		return cnt;
 }
 
-static const struct file_operations fts_fw_version_ops = {
-	.read = fts_fw_version_read,
+static const struct proc_ops fts_fw_version_ops = {
+	.proc_read = fts_fw_version_read,
 };
 
 static ssize_t fts_lockdown_info_read(struct file *file, char __user *buf,
@@ -7738,8 +7738,8 @@ out:
 		return cnt;
 }
 
-static const struct file_operations fts_lockdown_info_ops = {
-	.read = fts_lockdown_info_read,
+static const struct proc_ops fts_lockdown_info_ops = {
+	.proc_read = fts_lockdown_info_read,
 };
 
 #ifdef CONFIG_PM
@@ -7960,7 +7960,7 @@ void fts_secure_remove(struct fts_ts_info *info)
  * It allocates device variables, initialize queues and schedule works, registers the IRQ handler, suspend/resume callbacks, registers the device to the linux input subsystem etc.
  */
 #ifdef I2C_INTERFACE
-static int fts_probe(struct i2c_client *client, const struct i2c_device_id *idp)
+static int fts_probe(struct i2c_client *client)
 {
 #else
 static int fts_probe(struct spi_device *client)
@@ -8371,7 +8371,7 @@ static int fts_probe(struct spi_device *client)
 #ifdef FTS_XIAOMI_TOUCHFEATURE
 		info->fts_tp_class = get_xiaomi_touch_class();
 #else
-		info->fts_tp_class = class_create(THIS_MODULE, "touch");
+		info->fts_tp_class = class_create("touch");
 #endif
 	info->fts_touch_dev =
 	    device_create(info->fts_tp_class, NULL, 0x49, info, "tp_dev");
@@ -8552,10 +8552,10 @@ ProbeErrorExit_0:
  * This function is called when the driver need to be removed.
  */
 #ifdef I2C_INTERFACE
-static int fts_remove(struct i2c_client *client)
+static void fts_remove(struct i2c_client *client)
 {
 #else
-static int fts_remove(struct spi_device *client)
+static void fts_remove(struct spi_device *client)
 {
 #endif
 
@@ -8620,7 +8620,6 @@ static int fts_remove(struct spi_device *client)
 	/* free all */
 	kfree(info);
 
-	return OK;
 }
 
 /**
