@@ -98,7 +98,6 @@
 #define CY_MAX_ELEN 100
 #endif
 
-/* Enabled by boards that supply the Xiaomi touch class. */
 
 enum PARADE_DEBUG_LEVEL {
 	DEBUG_LEVEL_0,/*no debug info*/

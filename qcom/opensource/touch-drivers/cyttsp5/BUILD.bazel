@@ -18,9 +18,14 @@ ddk_module(
     ],
     deps = [
         "//soc-repo:all_headers",
+        "//vendor/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
         "//soc-repo:lahaina_perf/drivers/soc/qcom/panel_event_notifier",
     ],
-    local_defines = ["CONFIG_TOUCHSCREEN_CYPRESS_CYTTSP5_MODULE", "CONFIG_TOUCHSCREEN_CYPRESS_CYTTSP5_DEVICETREE_SUPPORT"],
+    local_defines = [
+        "CONFIG_TOUCHSCREEN_CYPRESS_CYTTSP5_MODULE",
+        "CONFIG_TOUCHSCREEN_CYPRESS_CYTTSP5_DEVICETREE_SUPPORT",
+        "CYTTSP5_XIAOMI_TOUCHFEATURE",
+    ],
     out = "cyttsp5.ko",
 )
 
