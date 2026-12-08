@@ -1266,9 +1266,13 @@ static int brld_get_framedata(struct goodix_ts_core *cd,
 	u8 val;
 	int retry = 20;
 	struct frame_head *frame_head;
-	unsigned char frame_buf[FRAME_DATA_MAX_LEN];
+	unsigned char *frame_buf;
 	unsigned char *cur_ptr;
 	u32 flag_addr = cd->ic_info.misc.frame_data_addr;
+
+	frame_buf = kmalloc(FRAME_DATA_MAX_LEN, GFP_KERNEL);
+	if (!frame_buf)
+		return -ENOMEM;
 
 	/* clean touch event flag */
 	val = 0;
@@ -1316,6 +1320,7 @@ static int brld_get_framedata(struct goodix_ts_core *cd,
 			cd->ic_info.misc.mutual_struct_len - 8);
 
 exit:
+	kfree(frame_buf);
 	return ret;
 }
 

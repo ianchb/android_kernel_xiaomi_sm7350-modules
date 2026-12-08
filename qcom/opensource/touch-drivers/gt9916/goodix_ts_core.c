@@ -1,3 +1,4 @@
+#include <linux/pinctrl/consumer.h>
  /*
   * Goodix Touchscreen Driver
   * Copyright (C) 2020 - 2021 Goodix, Inc.
@@ -39,8 +40,6 @@
 #define PINCTRL_STATE_SUSPEND		"pmx_ts_suspend"
 #define PINCTRL_STATE_BOOT			"pmx_ts_boot"
 
-#define TS_ID_DET1 (336+96)
-#define TS_ID_DET2 (336+68)
 
 #ifdef CONFIG_TOUCH_BOOST
 extern void touch_irq_boost(void);
@@ -1041,14 +1040,14 @@ exit:
 
 static int rawdata_proc_open(struct inode *inode, struct file *file)
 {
-	return single_open_size(file, rawdata_proc_show, PDE_DATA(inode), PAGE_SIZE * 10);
+	return single_open_size(file, rawdata_proc_show, pde_data(inode), PAGE_SIZE * 10);
 }
 
-static const struct file_operations rawdata_proc_fops = {
-	.open = rawdata_proc_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release,
+static const struct proc_ops rawdata_proc_fops = {
+	.proc_open = rawdata_proc_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = single_release,
 };
 static int framedata_proc_show(struct seq_file *m, void *v)
 {
@@ -1081,20 +1080,29 @@ exit:
 
 static int framedata_proc_open(struct inode *inode, struct file *file)
 {
-	return single_open_size(file, framedata_proc_show, PDE_DATA(inode), PAGE_SIZE * 10);
+	return single_open_size(file, framedata_proc_show, pde_data(inode), PAGE_SIZE * 10);
 }
 
-static const struct file_operations framedata_proc_fops = {
-	.open = framedata_proc_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release,
+static const struct proc_ops framedata_proc_fops = {
+	.proc_open = framedata_proc_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = single_release,
+};
+
+static const struct proc_ops goodix_report_ops = {
+	.proc_open = goodix_report_open,
+	.proc_read = seq_read,
+	.proc_lseek = seq_lseek,
+	.proc_release = single_release,
 };
 
 static void goodix_ts_procfs_init(struct goodix_ts_core *core_data)
 {
 	if (!proc_mkdir("goodix_ts", NULL))
 		return;
+	proc_create_data("goodix_ts/selftest_report",
+			0400, NULL, &goodix_report_ops, core_data);
 	proc_create_data("tp_data_dump",
 			0666, NULL, &rawdata_proc_fops, core_data);
 	proc_create_data("goodix_ts/tp_capacitance_data",
@@ -1108,10 +1116,8 @@ static void goodix_ts_procfs_init(struct goodix_ts_core *core_data)
 
 static void goodix_ts_procfs_exit(struct goodix_ts_core *core_data)
 {
-	remove_proc_entry("goodix_ts/tp_capacitance_data", NULL);
-	if (core_data->bus->ic_type == IC_TYPE_BERLIN_D)
-		remove_proc_entry("goodix_ts/get_frame_data", NULL);
-	remove_proc_entry("goodix_ts", NULL);
+	remove_proc_entry("tp_data_dump", NULL);
+	remove_proc_subtree("goodix_ts", NULL);
 }
 
 /* event notifier */
@@ -2260,7 +2266,7 @@ int goodix_drm_state_change_callback(struct notifier_block *self,
 
 	if (evdata && evdata->data && core_data) {
 		blank = *(int *)(evdata->data);
-		ts_info("notifier tp event:%d, code:%d.", event, blank);
+		ts_info("notifier tp event:%lu, code:%d.", event, blank);
 		flush_workqueue(core_data->event_wq);
 		if (event == MI_DISP_DPMS_EARLY_EVENT && (blank == MI_DISP_DPMS_POWERDOWN || blank == MI_DISP_DPMS_LP1 || blank == MI_DISP_DPMS_LP2)) {
 			ts_info("touchpanel suspend by %s", blank ==  MI_DISP_DPMS_POWERDOWN ? "blank" : "doze");
@@ -2641,8 +2647,8 @@ static ssize_t goodix_lockdown_info_read(struct file *file, char __user *buf,
 	else
 		return cnt;
 }
-static const struct file_operations goodix_lockdown_info_ops = {
-	.read = goodix_lockdown_info_read,
+static const struct proc_ops goodix_lockdown_info_ops = {
+	.proc_read = goodix_lockdown_info_read,
 };
 static ssize_t goodix_fw_version_info_read(struct file *file, char __user *buf,
 		size_t count, loff_t *pos)
@@ -2683,8 +2689,8 @@ static ssize_t goodix_fw_version_info_read(struct file *file, char __user *buf,
 	else
 		return cnt;
 }
-static const struct file_operations goodix_fw_version_info_ops = {
-	.read = goodix_fw_version_info_read,
+static const struct proc_ops goodix_fw_version_info_ops = {
+	.proc_read = goodix_fw_version_info_read,
 };
 
 static ssize_t goodix_selftest_read(struct file *file, char __user *buf,
@@ -2770,9 +2776,9 @@ out:
 
 	return retval;
 }
-static const struct file_operations goodix_selftest_ops = {
-	.read = goodix_selftest_read,
-	.write = goodix_selftest_write,
+static const struct proc_ops goodix_selftest_ops = {
+	.proc_read = goodix_selftest_read,
+	.proc_write = goodix_selftest_write,
 };
 
 int goodix_ts_get_lockdown_info(struct goodix_ts_core *cd)
@@ -2802,7 +2808,7 @@ static ssize_t goodix_ts_fod_test_store(struct device *dev,
     int value = 0;
     struct goodix_ts_core *info = dev_get_drvdata(dev);
 
-    ts_info("%s,buf:%s,count:%u\n",__func__, buf, count);
+    ts_info("%s,buf:%s,count:%zu\n",__func__, buf, count);
     sscanf(buf, "%u", &value);
     if (value) {
         input_report_key(info->input_dev, BTN_INFO, 1);
@@ -2911,6 +2917,7 @@ static void goodix_set_game_work(struct work_struct *work)
 			temp_value = xiaomi_touch_interfaces.touch_mode[Touch_Edge_Filter][SET_CUR_VALUE];
 			data1 &= 0x3F;
 			data1 |= (temp_value << 6);
+			fallthrough;
 		case Touch_Expert_Mode:
 			temp_value = xiaomi_touch_interfaces.touch_mode[Touch_Expert_Mode][SET_CUR_VALUE];
 			break;
@@ -3383,7 +3390,7 @@ static int goodix_ts_probe(struct platform_device *pdev)
 #ifdef GOODIX_XIAOMI_TOUCHFEATURE
         core_data->goodix_tp_class = get_xiaomi_touch_class();
 #else
-        core_data->goodix_tp_class = class_create(THIS_MODULE, "touch");
+        core_data->goodix_tp_class = class_create("touch");
 #endif
     if (core_data->goodix_tp_class) {
             core_data->goodix_touch_dev = device_create(core_data->goodix_tp_class, NULL, 0x38, core_data, "tp_dev");
@@ -3458,7 +3465,7 @@ err_out:
 	return ret;
 }
 
-static int goodix_ts_remove(struct platform_device *pdev)
+static void goodix_ts_remove(struct platform_device *pdev)
 {
 	struct goodix_ts_core *core_data = platform_get_drvdata(pdev);
 	struct goodix_ts_hw_ops *hw_ops = core_data->hw_ops;
@@ -3466,6 +3473,9 @@ static int goodix_ts_remove(struct platform_device *pdev)
 
 	goodix_ts_unregister_notifier(&core_data->ts_notifier);
 	goodix_tools_exit();
+	proc_remove(core_data->tp_selftest_proc);
+	proc_remove(core_data->tp_fw_version_proc);
+	proc_remove(core_data->tp_lockdown_info_proc);
 
 	if (core_data->init_stage >= CORE_INIT_STAGE2) {
 		gesture_module_exit();
@@ -3473,7 +3483,13 @@ static int goodix_ts_remove(struct platform_device *pdev)
 		hw_ops->irq_enable(core_data, false);
 	#ifdef CONFIG_FB
 		fb_unregister_client(&core_data->fb_notifier);
+	#else
+		mi_disp_unregister_client(&core_data->notifier);
 	#endif
+		power_supply_unreg_notifier(&core_data->charger_notifier);
+		goodix_ts_procfs_exit(core_data);
+		flush_workqueue(core_data->event_wq);
+		flush_workqueue(core_data->gesture_wq);
 		core_module_prob_sate = CORE_MODULE_REMOVED;
 		if (atomic_read(&core_data->ts_esd.esd_on))
 			goodix_ts_esd_off(core_data);
@@ -3483,11 +3499,9 @@ static int goodix_ts_remove(struct platform_device *pdev)
 		goodix_ts_input_dev_remove(core_data);
 		goodix_ts_pen_dev_remove(core_data);
 		goodix_ts_sysfs_exit(core_data);
-		goodix_ts_procfs_exit(core_data);
 		goodix_ts_power_off(core_data);
 	}
 
-	return 0;
 }
 
 #ifdef CONFIG_PM
@@ -3519,15 +3533,6 @@ static struct platform_driver goodix_ts_driver = {
 static int __init goodix_ts_core_init(void)
 {
 	int ret;
-	int gpio_96;
-	int gpio_68;
-	gpio_direction_input(TS_ID_DET1);
-	gpio_direction_input(TS_ID_DET2);
-	gpio_96 = gpio_get_value(TS_ID_DET1);
-	gpio_68 = gpio_get_value(TS_ID_DET2);
-	pr_info("gpio_96 = %d\n",gpio_96);
-	pr_info("gpio_68 = %d\n",gpio_68);
-	pr_info("TP is goodix");
 
 	pr_info("Core layer init:%s", GOODIX_DRIVER_VERSION);
 #ifdef CONFIG_TOUCHSCREEN_GOODIX_BRL_SPI
@@ -3557,6 +3562,5 @@ late_initcall(goodix_ts_core_init);
 module_exit(goodix_ts_core_exit);
 
 MODULE_DESCRIPTION("Goodix Touchscreen Core Module");
-MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 MODULE_AUTHOR("Goodix, Inc.");
 MODULE_LICENSE("GPL v2");

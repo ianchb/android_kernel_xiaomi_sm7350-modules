@@ -1,3 +1,7 @@
+#include <linux/proc_fs.h>
+#include <linux/seq_file.h>
+#include <linux/sizes.h>
+#include <linux/vmalloc.h>
 /*
   * Goodix Touchscreen Driver
   * Copyright (C) 2020 - 2021 Goodix, Inc.
@@ -29,11 +33,9 @@
 /* test config */
 #define TOTAL_FRAME_NUM 					16 /* rawdata test frames */
 #define NOISEDATA_TEST_TIMES				10  /* noise test frames */
-#define SAVE_IN_CSV
 
-#define GOODIX_RESULT_SAVE_PATH				"/data/misc/tp_selftest_data/Test_Data.csv"
 #define GOODIX_TEST_FILE_NAME				"goodix"
-#define MAX_DATA_BUFFER						28000
+#define MAX_DATA_BUFFER						SZ_64K
 #define MAX_SHORT_NUM						15
 #define MAX_LINE_LEN                		(1024 * 3 * 7)
 #define MAX_DRV_NUM							52
@@ -113,7 +115,6 @@
 #define DIFF_CODE_DATA_REG_BRD				0x14D00
 
 #define ABS(val)			((val < 0)? -(val) : val)
-#define MAX(a, b)			((a > b)? a : b)
 
 static bool module_initialized;
 
@@ -300,6 +301,7 @@ struct ts_open_res {
 };
 
 struct goodix_ts_test {
+	u8 frame_buf[FRAME_DATA_MAX_LEN];
 	struct goodix_ts_core *ts;
 	struct ts_test_params test_params;
 	struct ts_test_rawdata rawdata[TOTAL_FRAME_NUM];
@@ -438,8 +440,7 @@ static int getrid_space(s8* data, s32 len)
 	s32 i;
 	u32 count = 0;
 
-	buf = (char*)vmalloc(len + 5);
-	memset(buf,0,sizeof(*buf));
+	buf = vzalloc(len + 5);
 	if (buf == NULL){
 		ts_err("get space vmalloc error");
 		return -ESRCH;
@@ -481,8 +482,7 @@ static int parse_valid_data(char *buf_start, loff_t buf_size,
 		return -EINVAL;
 	}
 
-	row_data = (char*)vmalloc(MAX_LINE_LEN);
-	memset(row_data,0,sizeof(*row_data));
+	row_data = vzalloc(MAX_LINE_LEN);
 	if (!row_data) {
 		ts_err("alloc bytes %d failed.", MAX_LINE_LEN);
 		return -ENOMEM;
@@ -603,8 +603,7 @@ static int goodix_init_testlimits(struct goodix_ts_test *ts_test)
 		ret = -EINVAL;
 		goto exit_free;
 	}
-	temp_buf = vmalloc(firmware->size + 1);
-	memset(temp_buf,0,sizeof(*temp_buf));
+	temp_buf = vzalloc(firmware->size + 1);
 	if (!temp_buf) {
 		ts_err("vmalloc bytes failed.");
 		ret = -ENOMEM;
@@ -910,8 +909,7 @@ static int gdix_check_tx_tx_shortcircut(struct goodix_ts_test *ts_test,
 	u16 self_capdata, short_die_num = 0;
 
 	size = 4 + max_drv_num * 2 + 2;
-	data_buf = vmalloc(size);
-	memset(data_buf,0,sizeof(*data_buf));
+	data_buf = vzalloc(size);
 	if (!data_buf) {
 		ts_err("Failed to alloc memory");
 		return -ENOMEM;
@@ -998,8 +996,7 @@ static int gdix_check_rx_rx_shortcircut(struct goodix_ts_test *ts_test,
 	u16 self_capdata, short_die_num = 0;
 
 	size = 4 + max_sen_num * 2 + 2;
-	data_buf = vmalloc(size);
-	memset(data_buf,0,sizeof(*data_buf));
+	data_buf = vzalloc(size);
 	if (!data_buf) {
 		ts_err("Failed to alloc memory");
 		return -ENOMEM;
@@ -1083,8 +1080,7 @@ static int gdix_check_tx_rx_shortcircut(struct goodix_ts_test *ts_test,
 	u16 self_capdata, short_die_num = 0;
 
 	size = 4 + max_drv_num * 2 + 2;
-	data_buf = vmalloc(size);
-	memset(data_buf,0,sizeof(*data_buf));
+	data_buf = vzalloc(size);
 	if (!data_buf) {
 		ts_err("Failed to alloc memory");
 		return -ENOMEM;
@@ -1218,8 +1214,7 @@ static int gdix_check_gndvdd_shortcircut(struct goodix_ts_test *ts_test)
 	int max_sen_num = ts_test->test_params.params_info->max_sen_num;
 
 	size = (max_drv_num + max_sen_num) * 2 + 2;
-	data_buf = vmalloc(size);
-	memset(data_buf,0,sizeof(*data_buf));
+	data_buf = vzalloc(size);
 	if (!data_buf) {
 		ts_err("Failed to alloc memory");
 		return -ENOMEM;
@@ -1442,7 +1437,7 @@ static int goodix_cache_rawdata(struct goodix_ts_test *ts_test)
 	int i;
 	int retry;
 	u8 val;
-	unsigned char frame_buf[FRAME_DATA_MAX_LEN];
+	u8 *frame_buf = ts_test->frame_buf;
 	unsigned char *cur_ptr;
 	struct frame_head *frame_head;
 	struct goodix_ts_core *cd = ts_test->ts;
@@ -1474,7 +1469,7 @@ static int goodix_cache_rawdata(struct goodix_ts_test *ts_test)
 		}
 
 		if (cd->bus->ic_type == IC_TYPE_BERLIN_D) {
-			ret = ts_test_read(ts_test, flag_addr, frame_buf, sizeof(frame_buf));
+			ret = ts_test_read(ts_test, flag_addr, frame_buf, sizeof(ts_test->frame_buf));
 			if (ret < 0)
 				return ret;
 			if (checksum_cmp(frame_buf, cd->ic_info.misc.frame_data_head_len, CHECKSUM_MODE_U8_LE)) {
@@ -1526,25 +1521,25 @@ static void goodix_cache_deltadata(struct goodix_ts_test *ts_test)
 			if (j - tx >= 0) {
 				temp = ts_test->rawdata[i].data[j - tx];
 				temp = ABS(temp - raw);
-				max_val = MAX(max_val, temp);
+				max_val = max(max_val, temp);
 			}
 			/* calcu delta with bellow node */
 			if (j + tx < data_size) {
 				temp = ts_test->rawdata[i].data[j + tx];
 				temp = ABS(temp - raw);
-				max_val = MAX(max_val, temp);
+				max_val = max(max_val, temp);
 			}
 			/* calcu delta with left node */
 			if (j % tx) {
 				temp = ts_test->rawdata[i].data[j - 1];
 				temp = ABS(temp - raw);
-				max_val = MAX(max_val, temp);
+				max_val = max(max_val, temp);
 			}
 			/* calcu delta with right node */
 			if ((j + 1) % tx) {
 				temp = ts_test->rawdata[i].data[j + 1];
 				temp = ABS(temp - raw);
-				max_val = MAX(max_val, temp);
+				max_val = max(max_val, temp);
 			}
 			ts_test->accord_arr[i].data[j] = max_val * 1000 / raw;
 		}
@@ -1562,11 +1557,11 @@ static int goodix_cache_self_rawdata(struct goodix_ts_test *ts_test)
 	u32 flag_addr = ts_test->ts->ic_info.misc.frame_data_addr;
 	struct frame_head *frame_head;
 	struct goodix_ts_core *cd = ts_test->ts;
-	unsigned char frame_buf[FRAME_DATA_MAX_LEN];
+	u8 *frame_buf = ts_test->frame_buf;
 	unsigned char *cur_ptr;
 
 	if (cd->bus->ic_type == IC_TYPE_BERLIN_D) {
-		ret = ts_test_read(ts_test, flag_addr, frame_buf, sizeof(frame_buf));
+		ret = ts_test_read(ts_test, flag_addr, frame_buf, sizeof(ts_test->frame_buf));
 		if (ret < 0)
 			return ret;
 		if (checksum_cmp(frame_buf, cd->ic_info.misc.frame_data_head_len, CHECKSUM_MODE_U8_LE)) {
@@ -1603,7 +1598,7 @@ static int goodix_cache_noisedata(struct goodix_ts_test *ts_test)
 	int cnt;
 	int retry;
 	u8 val;
-	unsigned char frame_buf[FRAME_DATA_MAX_LEN];
+	u8 *frame_buf = ts_test->frame_buf;
 	unsigned char *cur_ptr;
 	struct frame_head *frame_head;
 	struct goodix_ts_cmd temp_cmd;
@@ -1644,7 +1639,7 @@ static int goodix_cache_noisedata(struct goodix_ts_test *ts_test)
 			return -EAGAIN;
 		}
 		if (cd->bus->ic_type == IC_TYPE_BERLIN_D) {
-			ret = ts_test_read(ts_test, flag_addr, frame_buf, sizeof(frame_buf));
+			ret = ts_test_read(ts_test, flag_addr, frame_buf, sizeof(ts_test->frame_buf));
 			if (ret < 0)
 				return ret;
 			if (checksum_cmp(frame_buf, cd->ic_info.misc.frame_data_head_len, CHECKSUM_MODE_U8_LE)) {
@@ -1688,11 +1683,11 @@ static int goodix_cache_self_noisedata(struct goodix_ts_test *ts_test)
 	u32 flag_addr = ts_test->ts->ic_info.misc.frame_data_addr;
 	struct frame_head *frame_head;
 	struct goodix_ts_core *cd = ts_test->ts;
-	unsigned char frame_buf[FRAME_DATA_MAX_LEN];
+	u8 *frame_buf = ts_test->frame_buf;
 	unsigned char *cur_ptr;
 
 	if (cd->bus->ic_type == IC_TYPE_BERLIN_D) {
-		ret = ts_test_read(ts_test, flag_addr, frame_buf, sizeof(frame_buf));
+		ret = ts_test_read(ts_test, flag_addr, frame_buf, sizeof(ts_test->frame_buf));
 		if (ret < 0)
 			return ret;
 		if (checksum_cmp(frame_buf, cd->ic_info.misc.frame_data_head_len, CHECKSUM_MODE_U8_LE)) {
@@ -2002,39 +1997,14 @@ static void goodix_data_statistics(s16 *data, size_t data_size,
 	return;
 }
 
-#ifdef SAVE_IN_CSV
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
-static ssize_t fs_write(const void* buf, size_t size, struct file* fp)
+static int report_write(const void *buf, size_t size, struct seq_file *report)
 {
-	loff_t pos;
-	ssize_t len;
-
-	pos = fp->f_pos;
-	len = kernel_write(fp, buf, size, &pos);
-	fp->f_pos = pos;
-
-	return len;
+	seq_write(report, buf, size);
+	return 0;
 }
-#else
-static ssize_t fs_write(const void* buf, size_t size, struct file* fp)
-{
-	mm_segment_t old_fs;
-	loff_t pos;
-	ssize_t len;
-
-	pos = fp->f_pos;
-	old_fs = get_fs();
-	set_fs(KERNEL_DS);
-	len = vfs_write(fp, buf, size, &pos);
-	set_fs(old_fs);
-	fp->f_pos = pos;
-
-	return len;
-}
-#endif
 
 static int goodix_save_test_config(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct seq_file *report)
 {
 	int ret = 0;
 	int i;
@@ -2047,20 +2017,19 @@ static int goodix_save_test_config(struct goodix_ts_test *ts_test,
 		return 0;
 	}
 
-	data = vmalloc(MAX_DATA_BUFFER);
-	memset(data,0,sizeof(*data));
+	data = vzalloc(MAX_DATA_BUFFER);
 	if (!data) {
 		ts_err("alloc memory failed");
 		return -ENOMEM;
 	}
 
-	bytes += sprintf(&data[bytes], "<OrderConfig>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<OrderConfig>\n");
 	for (i = 0; i < cfg->len; i++) {
-		bytes += sprintf(&data[bytes], "0x%02x,", cfg->data[i]);
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "0x%02x,", cfg->data[i]);
 	}
-	bytes += sprintf(&data[bytes], "\n");
-	bytes += sprintf(&data[bytes], "</OrderConfig>\n");
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</OrderConfig>\n");
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("test config write failed");
 		goto save_end;
@@ -2072,7 +2041,7 @@ save_end:
 }
 
 static int goodix_save_header(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct seq_file *report)
 {
 	int ret;
 	int i;
@@ -2081,16 +2050,15 @@ static int goodix_save_header(struct goodix_ts_test *ts_test,
 	char *data = NULL;
 	struct goodix_ts_core *ts = ts_test->ts;
 
-	data = vmalloc(MAX_DATA_BUFFER);
-	memset(data,0,sizeof(*data));
+	data = vzalloc(MAX_DATA_BUFFER);
 	if (!data) {
 		ts_err("alloc memory failed");
 		return -ENOMEM;
 	}
 
-	bytes += sprintf(&data[bytes], "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
-	bytes += sprintf(&data[bytes], "<TESTLOG>\n");
-	bytes += sprintf(&data[bytes], "<Header>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<TESTLOG>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<Header>\n");
 	/* sava test result */
 	for (i = 0; i < MAX_TEST_ITEMS; i++) {
 		if ((ts_test->test_result[i] > 0) &&
@@ -2100,28 +2068,28 @@ static int goodix_save_header(struct goodix_ts_test *ts_test,
 		}
 	}
 	if (result)
-		bytes += sprintf(&data[bytes], "<Result>NG</Result>\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<Result>NG</Result>\n");
 	else
-		bytes += sprintf(&data[bytes], "<Result>OK</Result>\n");
-	bytes += sprintf(&data[bytes], "<DeviceType>GT%s</DeviceType>\n",
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<Result>OK</Result>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<DeviceType>GT%s</DeviceType>\n",
 			ts->fw_version.patch_pid);
-	bytes += sprintf(&data[bytes], "<SensorId>%d</SensorId>\n",
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<SensorId>%d</SensorId>\n",
 			ts_test->ts->fw_version.sensor_id);
-	ret = fs_write(data, bytes, fp);
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("header write failed");
 		goto save_end;
 	}
 	bytes = 0;
 	/* save test config */
-	ret = goodix_save_test_config(ts_test, fp);
+	ret = goodix_save_test_config(ts_test, report);
 	if (ret < 0)  {
 		ts_err("save test config failed");
 		goto save_end;
 	}
 
-	bytes += sprintf(&data[bytes], "</Header>\n");
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</Header>\n");
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("header write failed");
 		goto save_end;
@@ -2129,63 +2097,63 @@ static int goodix_save_header(struct goodix_ts_test *ts_test,
 	bytes = 0;
 
 	/* item list */
-	bytes += sprintf(&data[bytes], "<ItemList>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<ItemList>\n");
 	if (ts_test->test_result[GTP_CAP_TEST]) {
 		if (GTP_TEST_PASS == ts_test->test_result[GTP_CAP_TEST])
-			bytes += sprintf(&data[bytes],
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 					"<Item name=\"Rawdata MAX/MIN Test\" result=\"OK\"/>\n");
 		else
-			bytes += sprintf(&data[bytes],
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 					"<Item name=\"Rawdata MAX/MIN Test\" result=\"NG\"/>\n");
 	}
 
 	if (ts_test->test_result[GTP_DELTA_TEST]) {
 		if (GTP_TEST_PASS == ts_test->test_result[GTP_DELTA_TEST])
-			bytes += sprintf(&data[bytes],
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 					"<Item name=\"Rawdata Adjcent Deviation Test\" result=\"OK\"/>\n");
 		else
-			bytes += sprintf(&data[bytes],
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 					"<Item name=\"Rawdata Adjcent Deviation Test\" result=\"NG\"/>\n");
 	}
 
 	if (ts_test->test_result[GTP_NOISE_TEST]) {
 		if (GTP_TEST_PASS == ts_test->test_result[GTP_NOISE_TEST])
-			bytes += sprintf(&data[bytes],
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 					"<Item name=\"Diffdata Jitter Test\" result=\"OK\"/>\n");
 		else
-			bytes += sprintf(&data[bytes],
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 					"<Item name=\"Diffdata Jitter Test\" result=\"NG\"/>\n");
 	}
 
 	if (ts_test->test_result[GTP_SELFNOISE_TEST]) {
 		if (GTP_TEST_PASS == ts_test->test_result[GTP_SELFNOISE_TEST])
-			bytes += sprintf(&data[bytes],
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 					"<Item name=\"Self Diffdata Jitter Limit Test\" result=\"OK\"/>\n");
 		else
-			bytes += sprintf(&data[bytes],
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 					"<Item name=\"Self Diffdata Jitter Limit Test\" result=\"NG\"/>\n");
 	}
 
 	if (ts_test->test_result[GTP_SELFCAP_TEST]) {
 		if (GTP_TEST_PASS == ts_test->test_result[GTP_SELFCAP_TEST])
-			bytes += sprintf(&data[bytes],
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 					"<Item name=\"Self Rawdata Upper Limit Test\" result=\"OK\"/>\n");
 		else
-			bytes += sprintf(&data[bytes],
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 					"<Item name=\"Self Rawdata Upper Limit Test\" result=\"NG\"/>\n");
 	}
 
 	if (ts_test->test_result[GTP_SHORT_TEST]) {
 		if (GTP_TEST_PASS == ts_test->test_result[GTP_SHORT_TEST])
-			bytes += sprintf(&data[bytes],
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 					"<Item name=\"Short Test\" result=\"OK\"/>\n");
 		else
-			bytes += sprintf(&data[bytes],
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 					"<Item name=\"Short Test\" result=\"NG\"/>\n");
 	}
 
-	bytes += sprintf(&data[bytes], "</ItemList>\n");
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</ItemList>\n");
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("item list write failed");
 		goto save_end;
@@ -2197,7 +2165,7 @@ save_end:
 }
 
 static int goodix_save_limits(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct seq_file *report)
 {
 	int ret;
 	int i;
@@ -2209,19 +2177,18 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 	int chn2;
 	int r;
 
-	data = vmalloc(MAX_DATA_BUFFER);
-	memset(data,0,sizeof(*data));
+	data = vzalloc(MAX_DATA_BUFFER);
 	if (!data) {
 		ts_err("alloc memory failed for ");
 		return -ENOMEM;
 	}
 
-	bytes += sprintf(&data[bytes], "<TestItems>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<TestItems>\n");
 
 	/* save short result */
 	if (ts_test->test_result[GTP_SHORT_TEST]) {
-		bytes += sprintf(&data[bytes], "<Item name=\"Short Test\">\n");
-		bytes += sprintf(&data[bytes], "<ShortNum>%d</ShortNum>\n",
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<Item name=\"Short Test\">\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<ShortNum>%d</ShortNum>\n",
 				ts_test->short_res.short_num);
 		for (i = 0; i < ts_test->short_res.short_num; i++) {
 			chn1 = ts_test->short_res.short_msg[4 * i];
@@ -2229,32 +2196,32 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 			r = (ts_test->short_res.short_msg[4 * i + 2] << 8) +
 				ts_test->short_res.short_msg[4 * i + 3];
 			if (chn1 == CHN_VDD)
-				bytes += sprintf(&data[bytes], "<ShortMess Chn1=\"VDD\" ");
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<ShortMess Chn1=\"VDD\" ");
 			else if (chn1 == CHN_GND)
-				bytes += sprintf(&data[bytes], "<ShortMess Chn1=\"GND\" ");
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<ShortMess Chn1=\"GND\" ");
 			else if (chn1 & DRV_CHANNEL_FLAG)
-				bytes += sprintf(&data[bytes], "<ShortMess Chn1=\"Tx%d\" ",
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<ShortMess Chn1=\"Tx%d\" ",
 						chn1 & 0x7f);
 			else
-				bytes += sprintf(&data[bytes], "<ShortMess Chn1=\"Rx%d\" ",
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<ShortMess Chn1=\"Rx%d\" ",
 						chn1 & 0x7f);
 			if (chn2 == CHN_VDD)
-				bytes += sprintf(&data[bytes],
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 						"Chn2=\"VDD\" ShortResistor= \"%dKom\"/>\n", r);
 			else if (chn2 == CHN_GND)
-				bytes += sprintf(&data[bytes],
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 						"Chn2=\"GND\" ShortResistor= \"%dKom\"/>\n", r);
 			else if (chn2 & DRV_CHANNEL_FLAG)
-				bytes += sprintf(&data[bytes],
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 						"Chn2=\"Tx%d\" ShortResistor= \"%dKom\"/>\n",
 						chn2 & 0x7f, r);
 			else
-				bytes += sprintf(&data[bytes],
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 						"Chn2=\"Rx%d\" ShortResistor= \"%dKom\"/>\n",
 						chn2 & 0x7f, r);
 		}
-		bytes += sprintf(&data[bytes], "</Item>\n");
-		ret = fs_write(data, bytes, fp);
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</Item>\n");
+		ret = report_write(data, bytes, report);
 		if (ret < 0) {
 			ts_err("short res write fail.");
 			goto save_end;
@@ -2263,27 +2230,27 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 	}
 
 	/* rawdata max limit */
-	bytes += sprintf(&data[bytes], "<Item name=\"Rawdata Test Sets\">\n");
-	bytes += sprintf(&data[bytes], "<TotalFrameCnt>%d</TotalFrameCnt>\n",
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<Item name=\"Rawdata Test Sets\">\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<TotalFrameCnt>%d</TotalFrameCnt>\n",
 			TOTAL_FRAME_NUM);
-	bytes += sprintf(&data[bytes], "<MaxRawLimit>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<MaxRawLimit>\n");
 	for (i = 0; i < tx * rx; i++) {
-		bytes += sprintf(&data[bytes], "%d,",
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "%d,",
 				ts_test->test_params.max_limits[i]);
 		if ((i + 1) % tx == 0)
-			bytes += sprintf(&data[bytes], "\n");
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
 	}
-	bytes += sprintf(&data[bytes], "</MaxRawLimit>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</MaxRawLimit>\n");
 	/* BeyondRawdataUpperLimit */
-	bytes += sprintf(&data[bytes], "<BeyondRawdataUpperLimitCnt>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<BeyondRawdataUpperLimitCnt>\n");
 	for (i = 0; i < tx * rx; i++) {
-		bytes += sprintf(&data[bytes], "%d,",
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "%d,",
 				ts_test->open_res.beyond_max_limit_cnt[i]);
 		if ((i + 1) % tx == 0)
-			bytes += sprintf(&data[bytes], "\n");
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
 	}
-	bytes += sprintf(&data[bytes], "</BeyondRawdataUpperLimitCnt>\n");
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</BeyondRawdataUpperLimitCnt>\n");
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("rawdata limit write failed");
 		goto save_end;
@@ -2291,24 +2258,24 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 	bytes = 0;
 
 	/* rawdata min limit */
-	bytes += sprintf(&data[bytes], "<MinRawLimit>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<MinRawLimit>\n");
 	for (i = 0; i < tx * rx; i++) {
-		bytes += sprintf(&data[bytes], "%d,",
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "%d,",
 				ts_test->test_params.min_limits[i]);
 		if ((i + 1) % tx == 0)
-			bytes += sprintf(&data[bytes], "\n");
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
 	}
-	bytes += sprintf(&data[bytes], "</MinRawLimit>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</MinRawLimit>\n");
 	/* BeyondRawdataLower limit */
-	bytes += sprintf(&data[bytes], "<BeyondRawdataLowerLimitCnt>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<BeyondRawdataLowerLimitCnt>\n");
 	for (i = 0; i < tx * rx; i++) {
-		bytes += sprintf(&data[bytes], "%d,",
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "%d,",
 				ts_test->open_res.beyond_min_limit_cnt[i]);
 		if ((i + 1) % tx == 0)
-			bytes += sprintf(&data[bytes], "\n");
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
 	}
-	bytes += sprintf(&data[bytes], "</BeyondRawdataLowerLimitCnt>\n");
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</BeyondRawdataLowerLimitCnt>\n");
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("rawdata limit write failed");
 		goto save_end;
@@ -2316,25 +2283,25 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 	bytes = 0;
 
 	/* Max Accord limit */
-	bytes += sprintf(&data[bytes], "<MaxAccordLimit>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<MaxAccordLimit>\n");
 	for (i = 0; i < tx * rx; i++) {
-		bytes += sprintf(&data[bytes], "%d,",
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "%d,",
 				ts_test->test_params.deviation_limits[i]);
 		if ((i + 1) % tx == 0)
-			bytes += sprintf(&data[bytes], "\n");
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
 	}
-	bytes += sprintf(&data[bytes], "</MaxAccordLimit>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</MaxAccordLimit>\n");
 	/* BeyondAccordLimitCnt */
-	bytes += sprintf(&data[bytes], "<BeyondAccordLimitCnt>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<BeyondAccordLimitCnt>\n");
 	for (i = 0; i < tx * rx; i++) {
-		bytes += sprintf(&data[bytes], "%d,",
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "%d,",
 				ts_test->open_res.beyond_accord_limit_cnt[i]);
 		if ((i + 1) % tx == 0)
-			bytes += sprintf(&data[bytes], "\n");
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
 	}
-	bytes += sprintf(&data[bytes], "</BeyondAccordLimitCnt>\n");
-	bytes += sprintf(&data[bytes], "</Item>\n");
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</BeyondAccordLimitCnt>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</Item>\n");
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("rawdata limit write failed");
 		goto save_end;
@@ -2343,13 +2310,13 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 
 	/* save noise limit */
 	if (ts_test->test_result[GTP_NOISE_TEST]) {
-		bytes += sprintf(&data[bytes], "<Item name=\"Diffdata Test Sets\">\n");
-		bytes += sprintf(&data[bytes], "<TotalFrameCnt>%d</TotalFrameCnt>\n",
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<Item name=\"Diffdata Test Sets\">\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<TotalFrameCnt>%d</TotalFrameCnt>\n",
 				NOISEDATA_TEST_TIMES);
-		bytes += sprintf(&data[bytes], "<MaxJitterLimit>%d</MaxJitterLimit>\n",
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<MaxJitterLimit>%d</MaxJitterLimit>\n",
 				ts_test->test_params.noise_threshold);
-		bytes += sprintf(&data[bytes], "</Item>\n");
-		ret = fs_write(data, bytes, fp);
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</Item>\n");
+		ret = report_write(data, bytes, report);
 		if (ret < 0) {
 			ts_err("noise limit write failed");
 			goto save_end;
@@ -2359,30 +2326,30 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 
 	/* save self rawdata limit */
 	if (ts_test->test_result[GTP_SELFCAP_TEST]) {
-		bytes += sprintf(&data[bytes], "<Item name=\"Self Rawdata Test Sets\">\n");
-		bytes += sprintf(&data[bytes], "<TotalFrameCnt>1</TotalFrameCnt>\n");
-		bytes += sprintf(&data[bytes], "<MaxRawLimit>\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<Item name=\"Self Rawdata Test Sets\">\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<TotalFrameCnt>1</TotalFrameCnt>\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<MaxRawLimit>\n");
 		for (i = 0; i < tx + rx; i++) {
-			bytes += sprintf(&data[bytes], "%d,",
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "%d,",
 					ts_test->test_params.self_max_limits[i]);
 			if ((i + 1) % tx == 0)
-				bytes += sprintf(&data[bytes], "\n");
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
 		}
 		if ((tx + rx) % tx != 0)
-			bytes += sprintf(&data[bytes], "\n");
-		bytes += sprintf(&data[bytes], "</MaxRawLimit>\n");
-		bytes += sprintf(&data[bytes], "<MinRawLimit>\n");
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</MaxRawLimit>\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<MinRawLimit>\n");
 		for (i = 0; i < tx + rx; i++) {
-			bytes += sprintf(&data[bytes], "%d,",
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "%d,",
 					ts_test->test_params.self_min_limits[i]);
 			if ((i + 1) % tx == 0)
-				bytes += sprintf(&data[bytes], "\n");
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
 		}
 		if ((tx + rx) % tx != 0)
-			bytes += sprintf(&data[bytes], "\n");
-		bytes += sprintf(&data[bytes], "</MinRawLimit>\n");
-		bytes += sprintf(&data[bytes], "</Item>\n");
-		ret = fs_write(data, bytes, fp);
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</MinRawLimit>\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</Item>\n");
+		ret = report_write(data, bytes, report);
 		if (ret < 0) {
 			ts_err("self rawdata limit write failed");
 			goto save_end;
@@ -2392,12 +2359,12 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 
 	/* save selfnoise limit */
 	if (ts_test->test_result[GTP_SELFNOISE_TEST]) {
-		bytes += sprintf(&data[bytes], "<Item name=\"Self Diffdata Test Sets\">\n");
-		bytes += sprintf(&data[bytes], "<TotalFrameCnt>1</TotalFrameCnt>\n");
-		bytes += sprintf(&data[bytes], "<MaxJitterLimit>%d</MaxJitterLimit>\n",
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<Item name=\"Self Diffdata Test Sets\">\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<TotalFrameCnt>1</TotalFrameCnt>\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<MaxJitterLimit>%d</MaxJitterLimit>\n",
 				ts_test->test_params.self_noise_threshold);
-		bytes += sprintf(&data[bytes], "</Item>\n");
-		ret = fs_write(data, bytes, fp);
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</Item>\n");
+		ret = report_write(data, bytes, report);
 		if (ret < 0) {
 			ts_err("raw limit write failed");
 			goto save_end;
@@ -2405,8 +2372,8 @@ static int goodix_save_limits(struct goodix_ts_test *ts_test,
 		bytes = 0;
 	}
 
-	bytes += sprintf(&data[bytes], "</TestItems>\n");
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</TestItems>\n");
+	ret = report_write(data, bytes, report);
 	if (ret < 0)
 		ts_err("limit write fail.");
 
@@ -2416,7 +2383,7 @@ save_end:
 }
 
 static int goodix_save_rawdata(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct seq_file *report)
 {
 	int i;
 	int j;
@@ -2428,36 +2395,35 @@ static int goodix_save_rawdata(struct goodix_ts_test *ts_test,
 	int rx = ts_test->test_params.sen_num;
 	int len = tx * rx;
 
-	data = vmalloc(MAX_DATA_BUFFER);
-	memset(data,0,sizeof(*data));
+	data = vzalloc(MAX_DATA_BUFFER);
 	if (!data) {
 		ts_err("alloc memory failed for ");
 		return -ENOMEM;
 	}
 
-	bytes += sprintf(&data[bytes], "<RawDataRecord>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<RawDataRecord>\n");
 	for (i = 0; i < TOTAL_FRAME_NUM; i++) {
 		goodix_data_cal(ts_test->rawdata[i].data, len, stat_result);
-		bytes += sprintf(&data[bytes],
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 			"<DataContent No.=\"%d\" DataCount=\"%d\" Maximum=\"%d\" Minimum=\"%d\" Average=\"%d\">\n",
 			i, len, stat_result[1], stat_result[2], stat_result[0]);
 		for (j = 0; j < len; j++) {
-			bytes += sprintf(&data[bytes], "%d,", ts_test->rawdata[i].data[j]);
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "%d,", ts_test->rawdata[i].data[j]);
 			if ((j + 1) % tx == 0)
-				bytes += sprintf(&data[bytes], "\n");
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
 		}
-		bytes += sprintf(&data[bytes], "</DataContent>\n");
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</DataContent>\n");
 		goodix_data_cal(ts_test->accord_arr[i].data, len, stat_result);
-		bytes += sprintf(&data[bytes],
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 			"<RawAccord No.=\"%d\" DataCount=\"%d\" Maximum=\"%d\" Minimum=\"%d\" Average=\"%d\">\n",
 			i, len, stat_result[1], stat_result[2], stat_result[0]);
 		for (j = 0; j < len; j++) {
-			bytes += sprintf(&data[bytes], "%d,", ts_test->accord_arr[i].data[j]);
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "%d,", ts_test->accord_arr[i].data[j]);
 			if ((j + 1) % tx == 0)
-				bytes += sprintf(&data[bytes], "\n");
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
 		}
-		bytes += sprintf(&data[bytes], "</RawAccord>\n");
-		ret = fs_write(data, bytes, fp);
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</RawAccord>\n");
+		ret = report_write(data, bytes, report);
 		if (ret < 0) {
 			ts_err("rawdata write fail.");
 			goto save_end;
@@ -2465,8 +2431,8 @@ static int goodix_save_rawdata(struct goodix_ts_test *ts_test,
 		bytes = 0;
 	}
 
-	bytes += sprintf(&data[bytes], "</RawDataRecord>\n");
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</RawDataRecord>\n");
+	ret = report_write(data, bytes, report);
 	if (ret < 0)
 		ts_err("rawdata write fail.");
 
@@ -2475,7 +2441,7 @@ save_end:
 	return ret;
 }
 
-static int goodix_save_noise_data(struct goodix_ts_test *ts_test, struct file *fp)
+static int goodix_save_noise_data(struct goodix_ts_test *ts_test, struct seq_file *report)
 {
 	int i;
 	int j;
@@ -2487,26 +2453,25 @@ static int goodix_save_noise_data(struct goodix_ts_test *ts_test, struct file *f
 	int rx = ts_test->test_params.sen_num;
 	int len = tx * rx;
 
-	data = vmalloc(MAX_DATA_BUFFER);
-	memset(data,0,sizeof(*data));
+	data = vzalloc(MAX_DATA_BUFFER);
 	if (!data) {
 		ts_err("alloc memory failed for ");
 		return -ENOMEM;
 	}
 
-	bytes += sprintf(&data[bytes], "<DiffDataRecord>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<DiffDataRecord>\n");
 	for (i = 0; i < NOISEDATA_TEST_TIMES; i++) {
 		goodix_data_cal(ts_test->noisedata[i].data, len, stat_result);
-		bytes += sprintf(&data[bytes],
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 			"<DataContent No.=\"%d\" DataCount=\"%d\" Maximum=\"%d\" Minimum=\"%d\" Average=\"%d\">\n",
 			i, len, stat_result[1], stat_result[2], stat_result[0]);
 		for (j = 0; j < len; j++) {
-			bytes += sprintf(&data[bytes], "%d,", ts_test->noisedata[i].data[j]);
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "%d,", ts_test->noisedata[i].data[j]);
 			if ((j + 1) % tx == 0)
-				bytes += sprintf(&data[bytes], "\n");
+				bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
 		}
-		bytes += sprintf(&data[bytes], "</DataContent>\n");
-		ret = fs_write(data, bytes, fp);
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</DataContent>\n");
+		ret = report_write(data, bytes, report);
 		if (ret < 0) {
 			ts_err("noisedata write fail.");
 			goto save_end;
@@ -2514,8 +2479,8 @@ static int goodix_save_noise_data(struct goodix_ts_test *ts_test, struct file *f
 		bytes = 0;
 	}
 
-	bytes += sprintf(&data[bytes], "</DiffDataRecord>\n");
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</DiffDataRecord>\n");
+	ret = report_write(data, bytes, report);
 	if (ret < 0)
 		ts_err("noisedata write fail.");
 
@@ -2525,7 +2490,7 @@ save_end:
 }
 
 static int goodix_save_self_data(struct goodix_ts_test *ts_test,
-		struct file *fp, s16 *src_data, u8 *title, int len)
+		struct seq_file *report, s16 *src_data, u8 *title, int len)
 {
 	int i;
 	int ret = 0;
@@ -2534,15 +2499,14 @@ static int goodix_save_self_data(struct goodix_ts_test *ts_test,
 	s16 stat_result[3];
 	int tx = ts_test->test_params.drv_num;
 
-	data = vmalloc(MAX_DATA_BUFFER);
-	memset(data,0,sizeof(*data));
+	data = vzalloc(MAX_DATA_BUFFER);
 	if (!data) {
 		ts_err("alloc memory failed for ");
 		return -ENOMEM;
 	}
 
-	bytes += sprintf(&data[bytes], "<%s>\n",title);
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<%s>\n",title);
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("rawdata write fail.");
 		goto save_end;
@@ -2550,19 +2514,19 @@ static int goodix_save_self_data(struct goodix_ts_test *ts_test,
 	bytes = 0;
 
 	goodix_data_cal(src_data, len, stat_result);
-	bytes += sprintf(&data[bytes],
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes,
 		"<DataContent No.=\"0\" DataCount=\"%d\" Maximum=\"%d\" Minimum=\"%d\" Average=\"%d\">\n",
 		len, stat_result[1], stat_result[2], stat_result[0]);
 	for (i = 0; i < len; i++) {
-		bytes += sprintf(&data[bytes], "%d,", src_data[i]);
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "%d,", src_data[i]);
 		if ((i + 1) % tx == 0)
-			bytes += sprintf(&data[bytes], "\n");
+			bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
 	}
 	if (len % tx != 0)
-		bytes += sprintf(&data[bytes], "\n");
-	bytes += sprintf(&data[bytes], "</DataContent>\n");
-	bytes += sprintf(&data[bytes], "</%s>\n",title);
-	ret = fs_write(data, bytes, fp);
+		bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</DataContent>\n");
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</%s>\n",title);
+	ret = report_write(data, bytes, report);
 	if (ret < 0)
 		ts_err("rawdata write fail.");
 
@@ -2572,53 +2536,52 @@ save_end:
 }
 
 static int goodix_save_data(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct seq_file *report)
 {
 	int ret;
 	int bytes = 0;
 	char *data = NULL;
 
-	data = vmalloc(MAX_DATA_BUFFER);
-	memset(data,0,sizeof(*data));
+	data = vzalloc(MAX_DATA_BUFFER);
 	if (!data) {
 		ts_err("alloc memory failed for ");
 		return -ENOMEM;
 	}
 
-	bytes += sprintf(&data[bytes], "<DataRecord>\n");
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "<DataRecord>\n");
+	ret = report_write(data, bytes, report);
 	if (ret < 0) {
 		ts_err("rawdata record lable failed");
 		goto save_end;
 	}
 	bytes = 0;
 
-	ret = goodix_save_rawdata(ts_test, fp);
+	ret = goodix_save_rawdata(ts_test, report);
 	if (ret < 0)
 		goto save_end;
 
 	if (ts_test->test_result[GTP_NOISE_TEST]) {
-		ret = goodix_save_noise_data(ts_test, fp);
+		ret = goodix_save_noise_data(ts_test, report);
 		if (ret < 0)
 			goto save_end;
 	}
 
 	if (ts_test->test_result[GTP_SELFCAP_TEST]) {
-		ret = goodix_save_self_data(ts_test, fp, ts_test->self_rawdata.data,
+		ret = goodix_save_self_data(ts_test, report, ts_test->self_rawdata.data,
 				"selfDataRecord", ts_test->self_rawdata.size);
 		if (ret < 0)
 			goto save_end;
 	}
 
 	if (ts_test->test_result[GTP_SELFNOISE_TEST]) {
-		ret = goodix_save_self_data(ts_test, fp, ts_test->self_noisedata.data,
+		ret = goodix_save_self_data(ts_test, report, ts_test->self_noisedata.data,
 				"selfDiffDataRecord", ts_test->self_noisedata.size);
 		if (ret < 0)
 			goto save_end;
 	}
 
-	bytes += sprintf(&data[bytes], "</DataRecord>\n");
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</DataRecord>\n");
+	ret = report_write(data, bytes, report);
 	if (ret < 0)
 		ts_err("rawdata data record lable fail.");
 
@@ -2629,21 +2592,20 @@ save_end:
 
 /* save end tag in csv file */
 static int goodix_save_tail(struct goodix_ts_test *ts_test,
-		struct file *fp)
+		struct seq_file *report)
 {
 	int ret = 0;
 	int bytes = 0;
 	char *data = NULL;
 
-	data = vmalloc(MAX_DATA_BUFFER);
-	memset(data,0,sizeof(*data));
+	data = vzalloc(MAX_DATA_BUFFER);
 	if (!data) {
 		ts_err("alloc memory failed for ");
 		return -ENOMEM;
 	}
 
-	bytes += sprintf(&data[bytes], "</TESTLOG>\n");
-	ret = fs_write(data, bytes, fp);
+	bytes += scnprintf(data + bytes, MAX_DATA_BUFFER - bytes, "</TESTLOG>\n");
+	ret = report_write(data, bytes, report);
 	if (ret < 0)
 		ts_err("tail write failed");
 
@@ -2651,47 +2613,22 @@ static int goodix_save_tail(struct goodix_ts_test *ts_test,
 	return ret;
 }
 
-static void goodix_save_result_data(struct goodix_ts_test *ts_test)
+static int goodix_write_report(struct goodix_ts_test *ts_test,
+			       struct seq_file *report)
 {
-	int ret = 0;
-	char save_path[100];
-	struct file *fp = NULL;
+	int ret;
 
-	/* format result file */
-	sprintf(save_path, GOODIX_RESULT_SAVE_PATH);
-	ts_info("save result IN, file_name:%s", save_path);
-
-	fp = filp_open(save_path, O_CREAT | O_WRONLY | O_TRUNC, 0666);
-	if (IS_ERR(fp)) {
-		ts_err("create file:%s failed, fp:%ld", save_path, PTR_ERR(fp));
-		return;
-	}
-
-	/* save header */
-	ret = goodix_save_header(ts_test, fp);
+	ret = goodix_save_header(ts_test, report);
 	if (ret < 0)
-		goto save_end;
-
-	/* save limits */
-	ret = goodix_save_limits(ts_test, fp);
+		return ret;
+	ret = goodix_save_limits(ts_test, report);
 	if (ret < 0)
-		goto save_end;
-
-	/* save data */
-	ret = goodix_save_data(ts_test, fp);
+		return ret;
+	ret = goodix_save_data(ts_test, report);
 	if (ret < 0)
-		goto save_end;
-
-	/* save tail */
-	ret = goodix_save_tail(ts_test, fp);
-	if (ret < 0)
-		goto save_end;
-
-	ts_info("the test result save in %s", save_path);
-save_end:
-	filp_close(fp, NULL);
+		return ret;
+	return goodix_save_tail(ts_test, report);
 }
-#endif
 
 static void goodix_put_test_result(struct goodix_ts_test *ts_test,
 		struct ts_rawdata_info *info)
@@ -2839,13 +2776,12 @@ static void goodix_put_test_result(struct goodix_ts_test *ts_test,
 		TS_RAWDATA_RESULT_MAX);
 	strncpy(info->result, ts_test->test_info, TS_RAWDATA_RESULT_MAX - 1);
 
-#ifdef SAVE_IN_CSV
-	/* save result to file */
-	goodix_save_result_data(ts_test);
-#endif
 }
 
-static int goodix_do_inspect(struct goodix_ts_core *cd, struct ts_rawdata_info *info)
+static DEFINE_MUTEX(goodix_inspect_lock);
+
+static int goodix_do_inspect(struct goodix_ts_core *cd, struct ts_rawdata_info *info,
+			     struct seq_file *report)
 {
 	int ret;
 	struct goodix_ts_test *ts_test = NULL;
@@ -2855,19 +2791,20 @@ static int goodix_do_inspect(struct goodix_ts_core *cd, struct ts_rawdata_info *
 		return -ENODEV;
 	}
 
-	ts_test = vmalloc(sizeof(*ts_test));
-	memset(ts_test,0,sizeof(*ts_test));
+	ts_test = vzalloc(sizeof(*ts_test));
 	if (!ts_test) {
 		ts_err("Failed to alloc mem");
 		return -ENOMEM;
 	}
 
+	mutex_lock(&goodix_inspect_lock);
 	ts_test->ts = cd;
 	ret = goodix_tptest_prepare(ts_test);
 	if (ret < 0) {
 		ts_err("Failed to prepare TP test, exit");
 		strncpy(info->result, "[FAIL]-0F-software reason\n",
 				TS_RAWDATA_RESULT_MAX - 1);
+		mutex_unlock(&goodix_inspect_lock);
 		goto exit_finish;
 	}
 	ts_info("TP test prepare OK");
@@ -2877,6 +2814,9 @@ static int goodix_do_inspect(struct goodix_ts_core *cd, struct ts_rawdata_info *
 		goodix_shortcircut_test(ts_test); /* 5F test */
 	goodix_put_test_result(ts_test, info);
 	goodix_tptest_finish(ts_test);
+	mutex_unlock(&goodix_inspect_lock);
+	if (report)
+		ret = goodix_write_report(ts_test, report);
 
 exit_finish:
 	vfree(ts_test);
@@ -2891,14 +2831,13 @@ static ssize_t goodix_ts_get_rawdata_show(struct device *dev,
 	struct ts_rawdata_info *info = NULL;
 	struct goodix_ts_core *cd = dev_get_drvdata(dev);
 
-	info = vmalloc(sizeof(*info));
-	memset(info,0,sizeof(*info));
+	info = vzalloc(sizeof(*info));
 	if (!info) {
 		ts_err("Failed to alloc rawdata info memory");
 		return -ENOMEM;
 	}
 
-	goodix_do_inspect(cd, info);
+	goodix_do_inspect(cd, info, NULL);
 
 	ret = snprintf(buf, PAGE_SIZE, "resultInfo: %s", info->result);
 
@@ -2910,47 +2849,10 @@ static DEVICE_ATTR(get_rawdata, S_IRUGO, goodix_ts_get_rawdata_show, NULL);
 
 int goodix_get_rawdata(struct device *dev, struct ts_rawdata_info *info)
 {
-	int ret;
-	struct goodix_ts_test *ts_test = NULL;
-
-	ts_info("tp self test star");
-
-	if (!dev || !info) {
-		ts_err("core_data or info is NULL");
+	if (!dev)
 		return -ENODEV;
-	}
 
-	/*
-	*	Apply for contiguous virtual memory
-	*	but physical memory is not necessarily contiguous
-	*/
-	ts_test = vmalloc(sizeof(*ts_test));
-	memset(ts_test,0,sizeof(*ts_test));
-
-	if (!ts_test) {
-		ts_err("Failed to alloc mem");
-		return -ENOMEM;
-	}
-
-	ts_test->ts = dev_get_drvdata(dev);
-	ret = goodix_tptest_prepare(ts_test);
-	if (ret < 0) {
-		ts_err("Failed to prepare TP test, exit");
-		strncpy(info->result, "[FAIL]-0F-software reason\n",
-				TS_RAWDATA_RESULT_MAX - 1);
-		goto exit_finish;
-	}
-	ts_info("TP test prepare OK");
-
-	goodix_capacitance_test(ts_test); /* 1F 3F 6F 7F test */
-	if (ts_test->test_params.test_items[GTP_SHORT_TEST])
-		goodix_shortcircut_test(ts_test); /* 5F test */
-	goodix_put_test_result(ts_test, info);
-	goodix_tptest_finish(ts_test);
-
-exit_finish:
-	vfree(ts_test);
-	return ret;
+	return goodix_do_inspect(dev_get_drvdata(dev), info, NULL);
 }
 
 int inspect_module_init(void)
@@ -2984,4 +2886,23 @@ void inspect_module_exit(void)
 
 	sysfs_remove_file(def_kobj, &dev_attr_get_rawdata.attr);
 	module_initialized = false;
+}
+
+static int goodix_report_show(struct seq_file *report, void *data)
+{
+	struct ts_rawdata_info *info;
+	int ret;
+
+	info = kvzalloc(sizeof(*info), GFP_KERNEL);
+	if (!info)
+		return -ENOMEM;
+	ret = goodix_do_inspect(report->private, info, report);
+	kvfree(info);
+	return ret < 0 ? ret : 0;
+}
+
+int goodix_report_open(struct inode *inode, struct file *file)
+{
+	/* Allow raw and accord samples for 16 frames, plus limits and metadata. */
+	return single_open_size(file, goodix_report_show, pde_data(inode), SZ_2M);
 }
