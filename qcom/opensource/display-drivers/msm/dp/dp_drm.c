@@ -726,7 +726,6 @@ int dp_drm_bridge_init(void *data, struct drm_encoder *encoder,
 	struct dp_bridge *bridge;
 	struct drm_device *dev;
 	struct dp_display *display = data;
-	struct msm_drm_private *priv = NULL;
 
 	bridge = kzalloc(sizeof(*bridge), GFP_KERNEL);
 	if (!bridge) {
@@ -739,7 +738,11 @@ int dp_drm_bridge_init(void *data, struct drm_encoder *encoder,
 	bridge->base.funcs = &dp_bridge_ops;
 	bridge->base.encoder = encoder;
 
-	priv = dev->dev_private;
+	rc = display->request_irq(display);
+	if (rc) {
+		DP_ERR("request_irq failed, rc=%d\n", rc);
+		goto error_free_bridge;
+	}
 
 	rc = drm_bridge_attach(encoder, &bridge->base, NULL, 0);
 	if (rc) {
@@ -747,13 +750,6 @@ int dp_drm_bridge_init(void *data, struct drm_encoder *encoder,
 		goto error_free_bridge;
 	}
 
-	rc = display->request_irq(display);
-	if (rc) {
-		DP_ERR("request_irq failed, rc=%d\n", rc);
-		goto error;
-	}
-
-	priv->bridges[priv->num_bridges++] = &bridge->base;
 	display->bridge = bridge;
 	display->max_mixer_count = max_mixer_count;
 	display->max_dsc_count = max_dsc_count;
@@ -770,6 +766,8 @@ void dp_drm_bridge_deinit(void *data)
 	struct dp_display *display = data;
 	struct dp_bridge *bridge = display->bridge;
 
+	display->base_connector = NULL;
+	display->bridge = NULL;
 	kfree(bridge);
 }
 

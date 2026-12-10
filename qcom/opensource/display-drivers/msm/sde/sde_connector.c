@@ -3608,7 +3608,7 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 		rc = c_conn->ops.post_init(&c_conn->base, display);
 		if (rc) {
 			SDE_ERROR("post-init failed, %d\n", rc);
-			goto error_cleanup_fence;
+			goto error_destroy_property;
 		}
 	}
 

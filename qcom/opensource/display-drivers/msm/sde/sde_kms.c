@@ -861,8 +861,10 @@ static int _sde_kms_splash_mem_get(struct sde_kms *sde_kms,
 				splash->splash_buf_base,
 				splash->splash_buf_size,
 				IOMMU_READ | IOMMU_NOEXEC);
-		if (ret)
+		if (ret) {
 			SDE_ERROR("splash memory smmu map failed:%d\n", ret);
+			return ret;
+		}
 	}
 
 	splash->ref_cnt++;
@@ -947,16 +949,17 @@ static int _sde_kms_unmap_all_splash_regions(struct sde_kms *sde_kms)
 
 	for (i = 0; i < sde_kms->splash_data.num_splash_displays; i++) {
 		region = sde_kms->splash_data.splash_display[i].splash;
-		ret = _sde_kms_splash_mem_put(sde_kms, region);
-		if (ret) {
-			failure = 1;
-			pr_err("Error unmapping splash mem for display %d\n",
-					i);
+		if (region && region->ref_cnt) {
+			ret = _sde_kms_splash_mem_put(sde_kms, region);
+			if (ret) {
+				failure = 1;
+				pr_err("Error unmapping splash mem for display %d\n", i);
+			}
 		}
 
 		/* Demura is optional and need not exist */
 		region = sde_kms->splash_data.splash_display[i].demura;
-		if (region) {
+		if (region && region->ref_cnt) {
 			ret = _sde_kms_splash_mem_put(sde_kms, region);
 			if (ret) {
 				failure = 1;
@@ -1420,7 +1423,7 @@ static void _sde_kms_release_splash_resource(struct sde_kms *sde_kms,
 				priv->phandle.ib_quota[i] ? priv->phandle.ib_quota[i] :
 				SDE_POWER_HANDLE_ENABLE_BUS_IB_QUOTA);
 
-		pm_runtime_put_sync(sde_kms->dev->dev);
+		msm_drm_put_init_power(priv);
 	}
 }
 
@@ -2051,14 +2054,14 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 				&wb_ops,
 				DRM_CONNECTOR_POLL_HPD,
 				DRM_MODE_CONNECTOR_VIRTUAL);
-		if (connector) {
-			priv->encoders[priv->num_encoders++] = encoder;
-			priv->connectors[priv->num_connectors++] = connector;
-		} else {
-			SDE_ERROR("wb %d connector init failed\n", i);
-			sde_wb_drm_deinit(display);
+		if (IS_ERR(connector)) {
+			SDE_ERROR("wb %d connector init failed: %ld\n", i, PTR_ERR(connector));
 			sde_encoder_destroy(encoder);
+			sde_wb_drm_deinit(display);
+			continue;
 		}
+		priv->encoders[priv->num_encoders++] = encoder;
+		priv->connectors[priv->num_connectors++] = connector;
 	}
 
 	/* dsi */
@@ -2094,13 +2097,10 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 					&dsi_ops,
 					DRM_CONNECTOR_POLL_HPD,
 					DRM_MODE_CONNECTOR_DSI);
-		if (connector) {
-			priv->encoders[priv->num_encoders++] = encoder;
-			priv->connectors[priv->num_connectors++] = connector;
-		} else {
-			SDE_ERROR("dsi %d connector init failed\n", i);
-			dsi_display_drm_bridge_deinit(display);
+		if (IS_ERR(connector)) {
+			SDE_ERROR("dsi %d connector init failed: %ld\n", i, PTR_ERR(connector));
 			sde_encoder_destroy(encoder);
+			dsi_display_drm_bridge_deinit(display);
 			continue;
 		}
 
@@ -2108,10 +2108,15 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 					encoder, connector);
 		if (rc) {
 			SDE_ERROR("dsi %d ext bridge init failed\n", rc);
-			dsi_display_drm_bridge_deinit(display);
 			sde_connector_destroy(connector);
 			sde_encoder_destroy(encoder);
+			dsi_display_drm_bridge_deinit(display);
+			continue;
 		}
+
+		priv->bridges[priv->num_bridges++] = drm_bridge_chain_get_first_bridge(encoder);
+		priv->encoders[priv->num_encoders++] = encoder;
+		priv->connectors[priv->num_connectors++] = connector;
 
 		dsc_count += info.dsc_count;
 		mixer_count += info.lm_count;
@@ -2179,14 +2184,15 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 					&dp_ops,
 					DRM_CONNECTOR_POLL_HPD,
 					info.intf_type);
-		if (connector) {
-			priv->encoders[priv->num_encoders++] = encoder;
-			priv->connectors[priv->num_connectors++] = connector;
-		} else {
-			SDE_ERROR("dp %d connector init failed\n", i);
-			dp_drm_bridge_deinit(display);
+		if (IS_ERR(connector)) {
+			SDE_ERROR("dp %d connector init failed: %ld\n", i, PTR_ERR(connector));
 			sde_encoder_destroy(encoder);
+			dp_drm_bridge_deinit(display);
+			continue;
 		}
+		priv->bridges[priv->num_bridges++] = drm_bridge_chain_get_first_bridge(encoder);
+		priv->encoders[priv->num_encoders++] = encoder;
+		priv->connectors[priv->num_connectors++] = connector;
 
 		/* update display cap to MST_MODE for DP MST encoders */
 		info.capabilities |= MSM_DISPLAY_CAP_MST_MODE;
@@ -2441,7 +2447,7 @@ static int sde_kms_postinit(struct msm_kms *kms)
 				SDE_POWER_HANDLE_ENABLE_BUS_AB_QUOTA,
 				SDE_POWER_HANDLE_ENABLE_BUS_IB_QUOTA);
 
-		pm_runtime_put_sync(sde_kms->dev->dev);
+		msm_drm_put_init_power(priv);
 	}
 
 	rc = _sde_debugfs_init(sde_kms);
@@ -5340,7 +5346,7 @@ static int sde_kms_hw_init(struct msm_kms *kms)
 
 	rc = _sde_kms_hw_init_ioremap(sde_kms, platformdev);
 	if (rc)
-		goto error;
+		goto end;
 
 	rc = _sde_kms_get_splash_data(dev, &sde_kms->splash_data);
 	if (rc)
@@ -5348,7 +5354,7 @@ static int sde_kms_hw_init(struct msm_kms *kms)
 
 	rc = _sde_kms_hw_init_blocks(sde_kms, dev, priv);
 	if (rc)
-		goto error;
+		goto end;
 
 	dev->mode_config.min_width = sde_kms->catalog->min_display_width;
 	dev->mode_config.min_height = sde_kms->catalog->min_display_height;
@@ -5384,12 +5390,10 @@ static int sde_kms_hw_init(struct msm_kms *kms)
 	}
 	if (rc) {
 		SDE_ERROR("failed to initialize VM ops, rc: %d\n", rc);
-		goto error;
+		goto end;
 	}
 
 	return 0;
-error:
-	_sde_kms_hw_destroy(sde_kms, platformdev);
 end:
 	return rc;
 }

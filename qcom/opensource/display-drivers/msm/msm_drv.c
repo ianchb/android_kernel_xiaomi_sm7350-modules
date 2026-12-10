@@ -481,6 +481,31 @@ int msm_get_src_bpc(int chroma_format,
 	return src_bpp;
 }
 
+void msm_drm_put_init_power(struct msm_drm_private *priv)
+{
+	if (xchg(&priv->init_power_vote, false))
+		pm_runtime_put_sync(priv->dev->dev);
+}
+
+static void msm_drm_release_device(struct device *dev)
+{
+	struct drm_device *ddev = dev_get_drvdata(dev);
+	struct msm_drm_private *priv;
+
+	if (!ddev)
+		return;
+
+	priv = ddev->dev_private;
+	msm_drm_put_init_power(priv);
+	pm_runtime_disable(dev);
+	sde_dbg_destroy();
+	sde_power_resource_deinit(to_platform_device(dev), &priv->phandle);
+	dev_set_drvdata(dev, NULL);
+	ddev->dev_private = NULL;
+	drm_dev_put(ddev);
+	kfree(priv);
+}
+
 static int msm_drm_uninit(struct device *dev)
 {
 	struct platform_device *pdev = to_platform_device(dev);
@@ -492,6 +517,16 @@ static int msm_drm_uninit(struct device *dev)
 
 	flush_workqueue(priv->wq);
 	pm_runtime_get_sync(dev);
+
+	drm_kms_helper_poll_fini(ddev);
+	if (priv->registered) {
+		drm_dev_unregister(ddev);
+#if IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
+		if (fbdev && priv->fbdev)
+			msm_fbdev_free(ddev);
+#endif
+		drm_atomic_helper_shutdown(ddev);
+	}
 
 	/* clean up display commit/event worker threads */
 	for (i = 0; i < priv->num_crtcs; i++) {
@@ -508,29 +543,20 @@ static int msm_drm_uninit(struct device *dev)
 		}
 	}
 
-	drm_kms_helper_poll_fini(ddev);
-	if (kms && kms->funcs)
+	if (priv->registered && kms && kms->funcs)
 		kms->funcs->debugfs_destroy(kms);
+	priv->registered = false;
 
-	sde_dbg_destroy();
 	debugfs_remove_recursive(priv->debug_root);
 	drm_mode_config_cleanup(ddev);
 
-	if (priv->registered) {
-		drm_dev_unregister(ddev);
-		priv->registered = false;
-	}
-
-#if IS_ENABLED(CONFIG_DRM_FBDEV_EMULATION)
-	if (fbdev && priv->fbdev)
-		msm_fbdev_free(ddev);
-#endif /* CONFIG_DRM_FBDEV_EMULATION */
-	drm_atomic_helper_shutdown(ddev);
+	if (priv->irq_installed) {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0))
-	msm_irq_uninstall(ddev);
+		msm_irq_uninstall(ddev);
 #else
-	drm_irq_uninstall(ddev);
+		drm_irq_uninstall(ddev);
 #endif
+	}
 
 	if (kms && kms->funcs) {
 		kms->funcs->destroy(kms);
@@ -547,7 +573,6 @@ static int msm_drm_uninit(struct device *dev)
 	component_unbind_all(dev, ddev);
 	pm_runtime_put_sync(dev);
 
-	sde_power_resource_deinit(pdev, &priv->phandle);
 
 	mutex_lock(&priv->vm_client_lock);
 
@@ -562,11 +587,8 @@ static int msm_drm_uninit(struct device *dev)
 
 	msm_mdss_destroy(ddev);
 
-	ddev->dev_private = NULL;
 	destroy_workqueue(priv->wq);
-	kfree(priv);
-
-	drm_dev_put(ddev);
+	msm_drm_release_device(dev);
 
 	return 0;
 }
@@ -887,6 +909,7 @@ static int msm_drm_device_init(struct platform_device *pdev,
 		goto pm_runtime_error;
 	}
 
+	priv->init_power_vote = true;
 	for (i = 0; i < SDE_POWER_HANDLE_DBUS_ID_MAX; i++)
 		sde_power_data_bus_set_quota(&priv->phandle, i,
 			SDE_POWER_HANDLE_CONT_SPLASH_BUS_AB_QUOTA,
@@ -895,11 +918,14 @@ static int msm_drm_device_init(struct platform_device *pdev,
 	return ret;
 
 pm_runtime_error:
+	pm_runtime_disable(dev);
 	sde_dbg_destroy();
 dbg_init_fail:
 	sde_power_resource_deinit(pdev, &priv->phandle);
 power_init_fail:
 priv_alloc_fail:
+	platform_set_drvdata(pdev, NULL);
+	ddev->dev_private = NULL;
 	drm_dev_put(ddev);
 	kfree(priv);
 	return ret;
@@ -919,6 +945,10 @@ static int msm_drm_component_init(struct device *dev)
 		goto mdss_init_fail;
 
 	priv->wq = alloc_ordered_workqueue("msm", 0);
+	if (!priv->wq) {
+		ret = -ENOMEM;
+		goto wq_fail;
+	}
 	init_waitqueue_head(&priv->pending_crtcs_event);
 
 	INIT_LIST_HEAD(&priv->client_event_list);
@@ -932,12 +962,8 @@ static int msm_drm_component_init(struct device *dev)
 
 	/* Bind all our sub-components: */
 	ret = msm_component_bind_all(dev, ddev);
-	if (ret == -EPROBE_DEFER) {
-		destroy_workqueue(priv->wq);
-		return ret;
-	} else if (ret) {
+	if (ret)
 		goto bind_fail;
-	}
 
 	ret = msm_init_vram(ddev);
 	if (ret)
@@ -948,7 +974,8 @@ static int msm_drm_component_init(struct device *dev)
 
 	kms = _msm_drm_component_init_helper(priv, ddev, dev, pdev);
 	if (IS_ERR_OR_NULL(kms)) {
-		DISP_DEV_ERR(dev, "msm_drm_component_init_helper failed\n");
+		ret = kms ? PTR_ERR(kms) : -ENODEV;
+		DISP_DEV_ERR(dev, "msm_drm_component_init_helper failed: %d\n", ret);
 		goto fail;
 	}
 
@@ -988,6 +1015,7 @@ static int msm_drm_component_init(struct device *dev)
 			DISP_DEV_ERR(dev, "failed to install IRQ handler\n");
 			goto fail;
 		}
+		priv->irq_installed = true;
 	}
 
 	drm_mode_config_reset(ddev);
@@ -1045,12 +1073,11 @@ fail:
 	msm_drm_uninit(dev);
 	return ret;
 bind_fail:
+	destroy_workqueue(priv->wq);
+wq_fail:
 	msm_mdss_destroy(ddev);
 mdss_init_fail:
-	sde_dbg_destroy();
-	sde_power_resource_deinit(pdev, &priv->phandle);
-	drm_dev_put(ddev);
-	kfree(priv);
+	msm_drm_release_device(dev);
 
 	return ret;
 }
@@ -2279,6 +2306,14 @@ int msm_get_dsc_count(struct msm_drm_private *priv,
 
 static int msm_drm_bind(struct device *dev)
 {
+	int ret;
+
+	if (!dev_get_drvdata(dev)) {
+		ret = msm_drm_device_init(to_platform_device(dev), &msm_driver);
+		if (ret)
+			return ret;
+	}
+
 	return msm_drm_component_init(dev);
 }
 
@@ -2341,13 +2376,15 @@ static int msm_pdev_probe(struct platform_device *pdev)
 		return ret;
 
 	ret = add_display_components(&pdev->dev, &match);
+	if (!ret && !match)
+		ret = -ENODEV;
+	if (!ret) {
+		pdev->dev.coherent_dma_mask = DMA_BIT_MASK(32);
+		ret = component_master_add_with_match(&pdev->dev, &msm_drm_ops, match);
+	}
 	if (ret)
-		return ret;
-	if (!match)
-		return -ENODEV;
-
-	pdev->dev.coherent_dma_mask = DMA_BIT_MASK(32);
-	return component_master_add_with_match(&pdev->dev, &msm_drm_ops, match);
+		msm_drm_release_device(&pdev->dev);
+	return ret;
 }
 
 #if (KERNEL_VERSION(6, 10, 0) <= LINUX_VERSION_CODE)
@@ -2357,6 +2394,7 @@ static int msm_pdev_remove(struct platform_device *pdev)
 #endif
 {
 	component_master_del(&pdev->dev, &msm_drm_ops);
+	msm_drm_release_device(&pdev->dev);
 	of_platform_depopulate(&pdev->dev);
 
 #if (KERNEL_VERSION(6, 10, 0) > LINUX_VERSION_CODE)

@@ -909,6 +909,11 @@ static void dp_display_unbind(struct device *dev, struct device *master,
 		return;
 	}
 
+	if (dp->irq > 0) {
+		devm_free_irq(dev, dp->irq, dp);
+		dp->irq = 0;
+	}
+
 	if (dp->power)
 		(void)dp->power->power_client_deinit(dp->power);
 	if (dp->aux)
@@ -3112,6 +3117,7 @@ static int dp_request_irq(struct dp_display *dp_display)
 {
 	int rc = 0;
 	struct dp_display_private *dp;
+	int irq;
 
 	if (!dp_display) {
 		DP_ERR("invalid input\n");
@@ -3120,21 +3126,21 @@ static int dp_request_irq(struct dp_display *dp_display)
 
 	dp = container_of(dp_display, struct dp_display_private, dp_display);
 
-	dp->irq = irq_of_parse_and_map(dp->pdev->dev.of_node, 0);
-	if (dp->irq < 0) {
-		rc = dp->irq;
-		DP_ERR("failed to get irq: %d\n", rc);
-		return rc;
-	}
+	if (dp->irq > 0)
+		return 0;
 
-	rc = devm_request_irq(&dp->pdev->dev, dp->irq, dp_display_irq,
-		IRQF_TRIGGER_HIGH, "dp_display_isr", dp);
+	irq = platform_get_irq(dp->pdev, 0);
+	if (irq < 0)
+		return irq;
+
+	rc = devm_request_irq(&dp->pdev->dev, irq, dp_display_irq,
+		IRQF_TRIGGER_HIGH | IRQF_NO_AUTOEN, "dp_display_isr", dp);
 	if (rc < 0) {
 		DP_ERR("failed to request IRQ%u: %d\n",
-				dp->irq, rc);
+				irq, rc);
 		return rc;
 	}
-	disable_irq(dp->irq);
+	dp->irq = irq;
 
 	return 0;
 }

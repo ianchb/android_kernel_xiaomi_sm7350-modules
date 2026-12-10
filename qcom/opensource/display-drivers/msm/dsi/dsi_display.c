@@ -5731,8 +5731,27 @@ static ssize_t dynamic_fps_show(struct device *dev, struct device_attribute *att
 }
 static DEVICE_ATTR_RO(dynamic_fps);
 
+static char oled_wp[32];
+module_param_string(oled_wp, oled_wp, sizeof(oled_wp), 0444);
+static char sec_oled_wp[32];
+module_param_string(sec_oled_wp, sec_oled_wp, sizeof(sec_oled_wp), 0444);
+
+static ssize_t wp_info_show(struct device *dev, struct device_attribute *attr,
+			    char *buf)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+	const char *wp = mi_get_disp_id(display) ? sec_oled_wp : oled_wp;
+
+	if (!wp[0])
+		return -ENODATA;
+
+	return sysfs_emit(buf, "%s\n", wp);
+}
+static DEVICE_ATTR_RO(wp_info);
+
 static struct attribute *mi_display_attrs[] = {
 	&dev_attr_dynamic_fps.attr,
+	&dev_attr_wp_info.attr,
 	NULL,
 };
 ATTRIBUTE_GROUPS(mi_display);
@@ -6020,11 +6039,15 @@ static void dsi_display_unbind(struct device *dev,
 	}
 
 	display = platform_get_drvdata(pdev);
-	if (!display || !display->panel_node) {
+	if (!display) {
 		DSI_ERR("invalid display\n");
 		return;
 	}
+	if (!display->panel_node && !display->fw)
+		return;
 
+	/* The MIPI host unregisters every child remaining on its device. */
+	dsi_mi_display_deinit(display);
 	mutex_lock(&display->display_lock);
 
 	rc = dsi_display_mipi_host_deinit(display);
@@ -6050,8 +6073,6 @@ static void dsi_display_unbind(struct device *dev,
 
 	atomic_set(&display->clkrate_change_pending, 0);
 	(void)dsi_display_debugfs_deinit(display);
-
-	dsi_mi_display_deinit(display);
 
 	mutex_unlock(&display->display_lock);
 }
@@ -6387,8 +6408,17 @@ int dsi_display_drm_bridge_init(struct dsi_display *display,
 	}
 
 	if (display->bridge) {
-		DSI_ERR("display is already initialize\n");
+		DSI_ERR("display is already initialized\n");
+		rc = -EALREADY;
 		goto error;
+	}
+
+	if (!display->tx_cmd_buf) {
+		rc = dsi_host_alloc_cmd_tx_buffer(display);
+		if (rc) {
+			DSI_ERR("failed to allocate cmd tx buffer memory: %d\n", rc);
+			goto error;
+		}
 	}
 
 	bridge = dsi_drm_bridge_init(display, display->drm_dev, enc);
@@ -6399,13 +6429,6 @@ int dsi_display_drm_bridge_init(struct dsi_display *display,
 	}
 
 	display->bridge = bridge;
-	priv->bridges[priv->num_bridges++] = &bridge->base;
-
-	if (display->tx_cmd_buf == NULL) {
-		rc = dsi_host_alloc_cmd_tx_buffer(display);
-		if (rc)
-			DSI_ERR("failed to allocate cmd tx buffer memory\n");
-	}
 
 error:
 	mutex_unlock(&display->display_lock);

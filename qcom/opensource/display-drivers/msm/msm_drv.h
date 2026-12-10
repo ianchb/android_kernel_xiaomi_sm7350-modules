@@ -1150,6 +1150,8 @@ struct msm_drm_private {
 
 	/* whether registered and drm_dev_unregister should be called */
 	bool registered;
+	bool irq_installed;
+	bool init_power_vote;
 
 	/* msm drv debug root node */
 	struct dentry *debug_root;
@@ -1196,6 +1198,7 @@ struct drm_atomic_state *msm_atomic_state_alloc(struct drm_device *dev);
 void msm_atomic_state_clear(struct drm_atomic_state *state);
 void msm_atomic_state_free(struct drm_atomic_state *state);
 
+void msm_drm_put_init_power(struct msm_drm_private *priv);
 void msm_atomic_flush_display_threads(struct msm_drm_private *priv);
 
 /**
