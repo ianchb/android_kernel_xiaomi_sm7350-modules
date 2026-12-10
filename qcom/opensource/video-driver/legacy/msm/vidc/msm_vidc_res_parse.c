@@ -895,8 +895,9 @@ int read_platform_resources_from_dt(
 	res->register_base = kres ? kres->start : -1;
 	res->register_size = kres ? (kres->end + 1 - kres->start) : -1;
 
-	kres = platform_get_resource(pdev, IORESOURCE_IRQ, 0);
-	res->irq = kres ? kres->start : -1;
+	res->irq = platform_get_irq(pdev, 0);
+	if (res->irq < 0)
+		return res->irq;
 
 	rc = msm_vidc_load_fw_name(res);
 	if (rc)
@@ -1005,9 +1006,13 @@ static int msm_vidc_setup_context_bank(struct msm_vidc_platform_resources *res,
 		goto remove_cb;
 	}
 
-	 cb->domain = iommu_get_domain_for_dev(cb->dev);
+	cb->domain = iommu_get_domain_for_dev(cb->dev);
+	if (!cb->domain) {
+		dev_err(dev, "No IOMMU domain for Venus context bank\n");
+		return -ENODEV;
+	}
 
-	 /*
+	/*
 	 * configure device segment size and segment boundary to ensure
 	 * iommu mapping returns one mapping (which is required for partial
 	 * cache operations)
@@ -1082,10 +1087,6 @@ static int msm_vidc_populate_context_bank(struct device *dev,
 
 	INIT_LIST_HEAD(&cb->list);
 
-	mutex_lock(&core->resources.cb_lock);
-	list_add_tail(&cb->list, &core->resources.context_banks);
-	mutex_unlock(&core->resources.cb_lock);
-
 	rc = of_property_read_string(np, "label", &cb->name);
 	if (rc) {
 		d_vpr_h("Failed to read cb label from device tree\n");
@@ -1098,7 +1099,7 @@ static int msm_vidc_populate_context_bank(struct device *dev,
 	if (rc) {
 		d_vpr_e("Could not read addr pool: context bank: %s %d\n",
 			cb->name, rc);
-		goto err_setup_cb;
+		return rc;
 	}
 
 	cb->is_secure = of_property_read_bool(np, "qcom,secure-context-bank");
@@ -1109,8 +1110,7 @@ static int msm_vidc_populate_context_bank(struct device *dev,
 	rc = of_property_read_u32(np, "buffer-types", &cb->buffer_type);
 	if (rc) {
 		d_vpr_e("failed to load buffer_type info %d\n", rc);
-		rc = -ENOENT;
-		goto err_setup_cb;
+		return -ENOENT;
 	}
 	d_vpr_h("context bank %s address start %x size %x buffer_type %x\n",
 		cb->name, cb->addr_range.start,
@@ -1119,17 +1119,17 @@ static int msm_vidc_populate_context_bank(struct device *dev,
 	rc = msm_vidc_setup_context_bank(&core->resources, cb, dev);
 	if (rc) {
 		d_vpr_e("Cannot setup context bank %d\n", rc);
-		goto err_setup_cb;
+		return rc;
 	}
 
 	iommu_set_fault_handler(cb->domain,
 		msm_vidc_smmu_fault_handler, (void *)core);
 
-	return 0;
+	mutex_lock(&core->resources.cb_lock);
+	list_add_tail(&cb->list, &core->resources.context_banks);
+	mutex_unlock(&core->resources.cb_lock);
 
-err_setup_cb:
-	list_del(&cb->list);
-	return rc;
+	return 0;
 }
 
 static int msm_vidc_populate_legacy_context_bank(

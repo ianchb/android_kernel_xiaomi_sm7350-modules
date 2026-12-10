@@ -2996,14 +2996,13 @@ static int __init_regs_and_interrupts(struct venus_hfi_device *device,
 	}
 
 	device->hal_data = hal;
-	rc = request_irq(res->irq, venus_hfi_isr, IRQF_TRIGGER_HIGH,
+	rc = request_irq(res->irq, venus_hfi_isr, IRQF_TRIGGER_HIGH | IRQF_NO_AUTOEN,
 			"msm_vidc", device);
 	if (unlikely(rc)) {
 		d_vpr_e("%s: request_irq failed\n", __func__);
 		goto error_irq_fail;
 	}
 
-	disable_irq_nosync(res->irq);
 	d_vpr_h("firmware_base = %pa, reg_base = %pa, reg_size = %d\n",
 		&res->firmware_base, &res->register_base,
 		res->register_size);
