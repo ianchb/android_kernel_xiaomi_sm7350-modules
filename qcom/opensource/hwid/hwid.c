@@ -20,6 +20,12 @@
 static uint project;
 module_param(project, uint, 0444);
 
+static uint project_adc;
+module_param(project_adc, uint, 0444);
+
+static uint build_adc;
+module_param(build_adc, uint, 0444);
+
 static uint hwid_value;
 module_param(hwid_value, uint, 0444);
 
