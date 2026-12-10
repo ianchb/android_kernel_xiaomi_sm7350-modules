@@ -141,7 +141,8 @@
 
 #define NFCLOG_IPC(nfc_dev, log_to_dmesg, x...)	\
 do { \
-	ipc_log_string(nfc_dev->ipcl, x); \
+	if (nfc_dev->ipcl) \
+		ipc_log_string(nfc_dev->ipcl, x); \
 	if (log_to_dmesg) { \
 		if (nfc_dev->nfc_device) \
 			dev_err((nfc_dev->nfc_device), x); \
@@ -277,6 +278,7 @@ struct nfc_dev {
 	uint8_t nfc_state;
 	/* NFC VEN pin state */
 	bool nfc_ven_enabled;
+	bool hw_initialized;
 	/* current firmware major version */
 	uint8_t fw_major_version;
 	bool is_vreg_enabled;

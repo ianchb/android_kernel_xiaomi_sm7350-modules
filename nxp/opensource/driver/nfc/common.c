@@ -187,11 +187,11 @@ int configure_gpio(unsigned int gpio, int flag)
 		/* Consider value as control for input IRQ pin */
 		if (flag & GPIO_IRQ) {
 			ret = gpio_to_irq(gpio);
-			if (ret < 0) {
+			if (ret <= 0) {
 				pr_err("NxpDrv: %s: unable to set irq [%d]\n", __func__,
 				       gpio);
 				gpio_free(gpio);
-				return ret;
+				return ret ?: -EINVAL;
 			}
 			pr_debug("NxpDrv: %s: gpio_to_irq successful [%d]\n", __func__,
 				 gpio);
@@ -204,21 +204,35 @@ int configure_gpio(unsigned int gpio, int flag)
 	return ret;
 }
 
+static int nfc_set_clkreq_wake(struct nfc_dev *nfc_dev, bool enable)
+{
+#ifndef NFC_CLK_REQ_GPIO_WAKEUP
+	struct device *dev = &nfc_dev->i2c_dev.client->dev;
+	u32 pin;
+	int ret;
+
+	ret = of_property_read_u32_index(dev->of_node, DTS_CLKREQ_GPIO_STR, 1, &pin);
+	if (ret)
+		return ret;
+
+	return msm_gpio_mpm_wake_set(pin, enable);
+#else
+	return 0;
+#endif
+}
+
 void gpio_free_all(struct nfc_dev *nfc_dev)
 {
 	struct platform_gpio *nfc_gpio = &nfc_dev->configs.gpio;
 
-	if (gpio_is_valid(nfc_gpio->clkreq))
-		gpio_free(nfc_gpio->clkreq);
+	gpio_free(nfc_gpio->irq);
+	if (!nfc_dev->hw_initialized)
+		return;
 
+	nfc_set_clkreq_wake(nfc_dev, false);
 	if (gpio_is_valid(nfc_gpio->dwl_req))
 		gpio_free(nfc_gpio->dwl_req);
-
-	if (gpio_is_valid(nfc_gpio->irq))
-		gpio_free(nfc_gpio->irq);
-
-	if (gpio_is_valid(nfc_gpio->ven))
-		gpio_free(nfc_gpio->ven);
+	gpio_free(nfc_gpio->ven);
 }
 
 void nfc_misc_unregister(struct nfc_dev *nfc_dev, int count)
@@ -263,13 +277,24 @@ int nfc_misc_register(struct nfc_dev *nfc_dev,
 		unregister_chrdev_region(nfc_dev->devno, count);
 		return ret;
 	}
+
+	nfc_dev->kbuflen = MAX_NCI_BUFFER_SIZE;
+	nfc_dev->kbuf = kzalloc(MAX_NCI_BUFFER_SIZE, GFP_KERNEL | GFP_DMA);
+	if (!nfc_dev->kbuf) {
+		ret = -ENOMEM;
+		goto err_destroy_class;
+	}
+	nfc_dev->cold_reset.rsp_pending = false;
+	nfc_dev->cold_reset.is_nfc_enabled = false;
+	nfc_dev->cold_reset.is_crp_en = false;
+	nfc_dev->cold_reset.last_src_ese_prot = ESE_COLD_RESET_ORIGIN_NONE;
+	init_waitqueue_head(&nfc_dev->cold_reset.read_wq);
+
 	cdev_init(&nfc_dev->c_dev, nfc_fops);
 	ret = cdev_add(&nfc_dev->c_dev, nfc_dev->devno, count);
 	if (ret < 0) {
 		pr_err("NxpDrv: %s: failed to add cdev ret %d\n", __func__, ret);
-		class_destroy(nfc_dev->nfc_class);
-		unregister_chrdev_region(nfc_dev->devno, count);
-		return ret;
+		goto err_free_kbuf;
 	}
 	nfc_dev->nfc_device = device_create(nfc_dev->nfc_class, NULL,
 					    nfc_dev->devno, nfc_dev, devname);
@@ -278,28 +303,19 @@ int nfc_misc_register(struct nfc_dev *nfc_dev,
 		pr_err("NxpDrv: %s: failed to create the device ret %d\n", __func__,
 		       ret);
 		cdev_del(&nfc_dev->c_dev);
-		class_destroy(nfc_dev->nfc_class);
-		unregister_chrdev_region(nfc_dev->devno, count);
-		return ret;
+		goto err_free_kbuf;
 	}
 	nfc_dev->ipcl = ipc_log_context_create(NUM_OF_IPC_LOG_PAGES,
 						dev_name(nfc_dev->nfc_device), 0);
 
-	nfc_dev->kbuflen = MAX_NCI_BUFFER_SIZE;
-	nfc_dev->kbuf = kzalloc(MAX_NCI_BUFFER_SIZE, GFP_KERNEL | GFP_DMA);
-	if (!nfc_dev->kbuf) {
-		nfc_misc_unregister(nfc_dev, count);
-		return -ENOMEM;
-	}
-
-	nfc_dev->cold_reset.rsp_pending = false;
-	nfc_dev->cold_reset.is_nfc_enabled = false;
-	nfc_dev->cold_reset.is_crp_en = false;
-	nfc_dev->cold_reset.last_src_ese_prot = ESE_COLD_RESET_ORIGIN_NONE;
-
-	init_waitqueue_head(&nfc_dev->cold_reset.read_wq);
-
 	return 0;
+
+err_free_kbuf:
+	kfree(nfc_dev->kbuf);
+err_destroy_class:
+	class_destroy(nfc_dev->nfc_class);
+	unregister_chrdev_region(nfc_dev->devno, count);
+	return ret;
 }
 
 /**
@@ -463,24 +479,16 @@ long nfc_dev_compat_ioctl(struct file *pfile, unsigned int cmd,
  */
 int nfc_post_init(struct nfc_dev *nfc_dev)
 {
-	int ret=0;
-#ifndef NFC_CLK_REQ_GPIO_WAKEUP
-	unsigned int clkreq_gpio = 0;
-#endif
-#ifdef CONFIG_NFC_BOB1
-	struct i2c_dev *i2c_dev = &nfc_dev->i2c_dev;
-#endif
-	static int post_init_success;
-	struct platform_configs nfc_configs;
 	struct platform_gpio *nfc_gpio;
+	int dwl_req, ret;
 
-	if(post_init_success)
-		return 0;
 	if (!nfc_dev)
 		return -ENODEV;
+	if (nfc_dev->hw_initialized)
+		return 0;
 
-	memcpy(&nfc_configs, &nfc_dev->configs, sizeof(struct platform_configs));
-	nfc_gpio = &nfc_configs.gpio;
+	nfc_gpio = &nfc_dev->configs.gpio;
+	dwl_req = nfc_gpio->dwl_req;
 
 	ret = configure_gpio(nfc_gpio->ven, GPIO_OUTPUT);
 	if (ret) {
@@ -489,39 +497,31 @@ int nfc_post_init(struct nfc_dev *nfc_dev)
 		return ret;
 	}
 
-	ret = configure_gpio(nfc_gpio->dwl_req, GPIO_OUTPUT);
-	if (ret) {
-		pr_err("NxpDrv: %s: unable to request nfc firm downl gpio [%d]\n",
-			__func__, nfc_gpio->dwl_req);
+	if (gpio_is_valid(dwl_req)) {
+		ret = configure_gpio(dwl_req, GPIO_OUTPUT);
+		if (ret)
+			goto err_free_ven;
 	}
 
-#ifndef NFC_CLK_REQ_GPIO_WAKEUP
-        /* Read clkreq GPIO number from device tree*/
-        ret = of_property_read_u32_index(nfc_dev->i2c_dev.client->dev.of_node, DTS_CLKREQ_GPIO_STR, 1, &clkreq_gpio);
-        if (ret < 0) {
-            pr_err("NxpDrv: %s Failed to read clkreq gipo number, ret: %d\n", __func__, ret);
-            return ret;
-        }
-        /* configure clkreq GPIO as wakeup capable */
-        ret = msm_gpio_mpm_wake_set(clkreq_gpio, true);
-        if (ret < 0) {
-            pr_err("NxpDrv: %s Failed to setup clkreq gpio %d as wakeup capable, ret: %d\n", __func__, clkreq_gpio , ret);
-            return ret;
-        } else {
-                pr_info("NxpDrv: %s clkreq gpio %d successfully setup for wakeup capable\n", __func__, clkreq_gpio);
-        }
-#endif
 	ret = nfcc_hw_check(nfc_dev);
 	if (ret || nfc_dev->nfc_state == NFC_STATE_UNKNOWN) {
 		pr_err("NxpDrv: nfc hw check failed ret %d\n", ret);
-		gpio_free(nfc_gpio->dwl_req);
-		gpio_free(nfc_gpio->ven);
-		return ret;
+		ret = ret ?: -ENODEV;
+		goto err_free_dwl;
 	}
+
+	ret = nfc_set_clkreq_wake(nfc_dev, true);
+	if (ret) {
+		pr_err("NxpDrv: failed to configure clkreq wake: %d\n", ret);
+		goto err_free_dwl;
+	}
+	if (gpio_is_valid(dwl_req) && !gpio_is_valid(nfc_gpio->dwl_req))
+		gpio_free(dwl_req);
 
 #ifdef CONFIG_NFC_BOB1
         /*Get NFC BOB1 NVMEM  Cell Handler */
-	nfc_dev->nvmem_nfc_bob1_cell = devm_nvmem_cell_get(&i2c_dev->client->dev, "nfc_bob1_cell");
+	nfc_dev->nvmem_nfc_bob1_cell =
+		devm_nvmem_cell_get(&nfc_dev->i2c_dev.client->dev, "nfc_bob1_cell");
 	if (IS_ERR_OR_NULL(nfc_dev->nvmem_nfc_bob1_cell)) {
 		ret = PTR_ERR(nfc_dev->nvmem_nfc_bob1_cell);
 		pr_err("%s:Failed to get nfc bob1nvmem-cells %d\n", __func__, ret);
@@ -534,11 +534,18 @@ int nfc_post_init(struct nfc_dev *nfc_dev)
 		sema_init(&sem_eSE_pwr_off,0);
 	}
 #endif
-	post_init_success = 1;
+	nfc_dev->hw_initialized = true;
 	pr_info("NxpDrv: %s success\n", __func__);
 	return 0;
 
-
+err_free_dwl:
+	if (gpio_is_valid(dwl_req))
+		gpio_free(dwl_req);
+	nfc_gpio->dwl_req = dwl_req;
+err_free_ven:
+	gpio_set_ven(nfc_dev, 0);
+	gpio_free(nfc_gpio->ven);
+	return ret;
 }
 
 #ifdef NFC_SECURE_PERIPHERAL_ENABLED
@@ -728,6 +735,9 @@ long nfc_dev_ioctl(struct file *pfile, unsigned int cmd, unsigned long arg)
 		break;
 	case ESE_GET_PWR:
 		ret = nfc_ese_pwr(nfc_dev, ESE_POWER_STATE);
+		break;
+	case NFC_GET_PLATFORM_TYPE:
+		ret = nfc_dev->interface;
 		break;
 	case NFC_GET_GPIO_STATUS:
 		ret = nfc_gpio_info(nfc_dev, arg);

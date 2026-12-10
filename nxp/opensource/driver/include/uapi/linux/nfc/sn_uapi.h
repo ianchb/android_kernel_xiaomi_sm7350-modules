@@ -32,6 +32,7 @@
 #define NFC_SET_PWR			_IOW(NFC_MAGIC, 0x01, uint32_t)
 #define ESE_SET_PWR			_IOW(NFC_MAGIC, 0x02, uint32_t)
 #define ESE_GET_PWR			_IOR(NFC_MAGIC, 0x03, uint32_t)
+#define NFC_GET_PLATFORM_TYPE		_IO(NFC_MAGIC, 0x04)
 #define NFC_SET_RESET_READ_PENDING	_IOW(NFC_MAGIC, 0x04, uint32_t)
 #define NFC_GET_GPIO_STATUS		_IOR(NFC_MAGIC, 0x05, uint32_t)
 #define NFC_SECURE_ZONE			_IOW(NFC_MAGIC, 0x0A, uint32_t)

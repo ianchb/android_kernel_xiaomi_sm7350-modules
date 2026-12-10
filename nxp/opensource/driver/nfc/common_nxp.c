@@ -25,6 +25,19 @@
 #include "common.h"
 #include "common_nxp.h"
 
+static enum chip_types nfcc_chip_family(u8 chip, u8 rom, u8 major)
+{
+	/* Shima SN100 revisions identify the silicon independently of firmware. */
+	if (chip == 0xa3 || chip == 0xa4 ||
+	    (rom == SN1XX_ROM_VER && major == SN1xx_MAJOR_VER))
+		return CHIP_SN1XX;
+	if (rom == SN220_ROM_VER && major == SN220_MAJOR_VER)
+		return CHIP_SN220;
+	if (rom == SN300_ROM_VER && major == SN300_MAJOR_VER)
+		return CHIP_SN300;
+	return CHIP_UNKNOWN;
+}
+
 /**
  * get_nfcc_chip_type_dl() - get chip type in fw download command;
  * @nfc_dev:    nfc device data structure
@@ -65,16 +78,15 @@ static enum chip_types get_nfcc_chip_type_dl(struct nfc_dev *nfc_dev)
 		pr_err("NxpDrv: %s: - nfc get version rsp error ret %d\n", __func__, ret);
 		goto err;
 	}
-	if (rsp[0] == FW_MSG_CMD_RSP && ret >= DL_GET_VERSION_RSP_LEN_2) {
+	if (rsp[0] == FW_MSG_CMD_RSP && ret >= DL_GET_VERSION_RSP_LEN_1) {
+		chip_type = nfcc_chip_family(rsp[GET_VERSION_RSP_CHIP_TYPE_OFFSET],
+					    rsp[FW_ROM_CODE_VER_OFFSET],
+					    rsp[FW_MAJOR_VER_OFFSET]);
+		if (chip_type == CHIP_SN300 ||
+		    (ret < DL_GET_VERSION_RSP_LEN_2 && chip_type != CHIP_SN1XX))
+			return CHIP_UNKNOWN;
 
 		nfc_dev->fw_major_version = rsp[FW_MAJOR_VER_OFFSET];
-
-		if (rsp[FW_ROM_CODE_VER_OFFSET] == SN1XX_ROM_VER &&
-			rsp[FW_MAJOR_VER_OFFSET] == SN1xx_MAJOR_VER)
-			chip_type = CHIP_SN1XX;
-		else if (rsp[FW_ROM_CODE_VER_OFFSET] == SN220_ROM_VER &&
-			rsp[FW_MAJOR_VER_OFFSET] == SN220_MAJOR_VER)
-			chip_type = CHIP_SN220;
 
 		pr_debug("NxpDrv: %s:NFC Chip Type 0x%02x Rom Version 0x%02x FW Minor 0x%02x Major 0x%02x\n",
 			__func__, rsp[GET_VERSION_RSP_CHIP_TYPE_OFFSET],
@@ -211,23 +223,19 @@ static enum chip_types get_nfcc_chip_type(struct nfc_dev *nfc_dev)
 		goto err_disable_intr;
 	}
 
-	if (rsp[0] == NCI_NTF) {
+	if (ret >= NCI_HDR_LEN && rsp[0] == NCI_NTF &&
+	    rsp[NCI_PAYLOAD_LEN_IDX] >= NFC_CHIP_TYPE_OFF &&
+	    NCI_HDR_LEN + rsp[NCI_PAYLOAD_LEN_IDX] <= ret) {
 		/* read version info from NCI Reset Notification */
 		rom_version = rsp[NCI_HDR_LEN + rsp[NCI_PAYLOAD_LEN_IDX] - 3];
 		major_version = rsp[NCI_HDR_LEN + rsp[NCI_PAYLOAD_LEN_IDX] - 2];
-		/* determine chip type based on version info */
-		if (rom_version == SN1XX_ROM_VER && major_version == SN1xx_MAJOR_VER)
-			chip_type = CHIP_SN1XX;
-		else if (rom_version == SN220_ROM_VER && major_version == SN220_MAJOR_VER)
-			chip_type = CHIP_SN220;
-		else if (rom_version == SN300_ROM_VER && major_version == SN300_MAJOR_VER)
-			chip_type = CHIP_SN300;
-
 		pr_debug("NxpDrv: %s:NCI  Core Reset ntf 0x%02x%02x%02x%02x\n",
 			__func__, rsp[0], rsp[1], rsp[2], rsp[3]);
 
 		nfc_dev->nqx_info.info.chip_type = rsp[NCI_HDR_LEN + rsp[NCI_PAYLOAD_LEN_IDX] -
 									NFC_CHIP_TYPE_OFF];
+		chip_type = nfcc_chip_family(nfc_dev->nqx_info.info.chip_type,
+					    rom_version, major_version);
 		nfc_dev->nqx_info.info.rom_version = rom_version;
 		nfc_dev->nqx_info.info.fw_major = major_version;
 		nfc_dev->nqx_info.info.fw_minor = rsp[NCI_HDR_LEN + rsp[NCI_PAYLOAD_LEN_IDX] -
