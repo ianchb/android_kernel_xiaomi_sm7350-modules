@@ -971,10 +971,14 @@ struct dp_power *dp_power_get(struct dp_parser *parser, struct dp_pll *pll)
 	dp_power->power_mmrm_init = dp_power_mmrm_init;
 	dp_power->edp_panel_set_gpio = dp_power_edp_panel_set_gpio;
 
-	dp_power->dp_phy_gdsc = devm_regulator_get(dev, "dp_phy_gdsc");
+	dp_power->dp_phy_gdsc = devm_regulator_get_optional(dev, "dp_phy_gdsc");
 	if (IS_ERR(dp_power->dp_phy_gdsc)) {
+		rc = PTR_ERR(dp_power->dp_phy_gdsc);
+		if (rc != -ENODEV) {
+			kfree(power);
+			goto error;
+		}
 		dp_power->dp_phy_gdsc = NULL;
-		DP_DEBUG("Optional GDSC regulator is missing\n");
 	}
 
 	return dp_power;
