@@ -1283,6 +1283,12 @@ config WLAN_CTRL_NAME
 	string "Enable WLAN_CTRL_NAME"
 	default "wlan"
 
+config WLAN_COMMON_CONFIG_DIR
+	bool "Read WLAN configuration and MAC files from the common directory"
+	help
+	  Use the firmware directory shared by a board's WLAN variants even
+	  when the driver has a chip-specific module or interface name.
+
 config ROME_IF
 	string "Enable ROME_IF"
 	default snoc

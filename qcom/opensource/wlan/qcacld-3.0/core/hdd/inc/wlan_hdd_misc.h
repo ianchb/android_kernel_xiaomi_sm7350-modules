@@ -29,16 +29,14 @@
  * instances of the driver with different module names, prepend MULTI_IF_NAME
  * to the filenames.
  */
-#ifdef DYNAMIC_SINGLE_CHIP
+#if defined(CONFIG_WLAN_COMMON_CONFIG_DIR)
+#define PREFIX ""
+#elif defined(DYNAMIC_SINGLE_CHIP)
 #define PREFIX DYNAMIC_SINGLE_CHIP "/"
-#else
-
-#ifdef MULTI_IF_NAME
+#elif defined(MULTI_IF_NAME)
 #define PREFIX MULTI_IF_NAME "/"
 #else
 #define PREFIX ""
-#endif
-
 #endif
 
 #ifdef MSM_PLATFORM
