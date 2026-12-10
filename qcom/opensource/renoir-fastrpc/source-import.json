@@ -1,0 +1,51 @@
+{
+  "repository": "kernel/xiaomi/sm8550",
+  "commit": "86c2c5c4787bf13b560e587175d10f3968922db3",
+  "files": [
+    {
+      "source": "drivers/char/adsprpc.c",
+      "target": "adsprpc.c",
+      "sha256": "de402d9914aab278c9bdab8182c07a7dd28e71b60a7f37d4e72b7a5979daaca5"
+    },
+    {
+      "source": "drivers/char/adsprpc_compat.c",
+      "target": "adsprpc_compat.c",
+      "sha256": "a2cd300debea4a3a9c574bbe39c12ab6a7c52fb27df7fe53f9aaa00b05f57204"
+    },
+    {
+      "source": "drivers/char/adsprpc_compat.h",
+      "target": "adsprpc_compat.h",
+      "sha256": "edc33f50a0bf7f898279b0995f7201dcb13ad6bdb11e8a08725a4ab74fefb8ca"
+    },
+    {
+      "source": "drivers/char/adsprpc_shared.h",
+      "target": "adsprpc_shared.h",
+      "sha256": "d38f38c17cdb22766040a89dc5cc362e7edb9cb2211628525b9ce1dfc53864c2"
+    },
+    {
+      "source": "drivers/char/adsprpc_rpmsg.c",
+      "target": "adsprpc_rpmsg.c",
+      "sha256": "ef365668e035efb519694d555f249fe0573028ac85f2c73bebea90be02d2ecd7"
+    },
+    {
+      "source": "include/linux/fastrpc.h",
+      "target": "include/linux/fastrpc.h",
+      "sha256": "015b5cb882f4c51dd8fb492638495171c9b9a194ff8a7911806534d8dd685bf3"
+    },
+    {
+      "source": "include/soc/qcom/qcom_ramdump.h",
+      "target": "include/soc/qcom/qcom_ramdump.h",
+      "sha256": "fbbc8286c575a098912d291624952c0eb8469d6a98a31316b70b9746330d03c7"
+    },
+    {
+      "source": "include/soc/qcom/minidump.h",
+      "target": "include/soc/qcom/minidump.h",
+      "sha256": "ffe250941f9bdb050ed886faa72a79ac684f90643bf66b665dd2fab74a1a906b"
+    },
+    {
+      "source": "include/trace/events/fastrpc.h",
+      "target": "include/trace/events/fastrpc.h",
+      "sha256": "bac61b140e43c073373c244843597793e5b3b970fb565eae76e2dba0ab08cfbf"
+    }
+  ]
+}

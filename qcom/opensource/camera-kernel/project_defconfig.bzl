@@ -39,7 +39,11 @@ def get_project_defconfig(target, variant):
     write_file(
         name = rule_name,
         out = "{}.generated".format(rule_name),
-        content = common_configs + project_configs + [""],
+        content = common_configs + ([
+            "CONFIG_SPECTRA_ICP=y",
+            "CONFIG_SPECTRA_JPEG=y",
+            "CONFIG_SPECTRA_LRME=y",
+        ] if target == "lahaina" else project_configs) + [""],
     )
 
     return rule_name
