@@ -995,6 +995,9 @@ static int fts_pinctrl_init(struct fts_ts_data *ts)
 {
 	int ret = 0;
 
+	if (!of_find_property(ts->dev->of_node, "pinctrl-names", NULL))
+		return 0;
+
 	ts->pinctrl = devm_pinctrl_get(ts->dev);
 	if (IS_ERR_OR_NULL(ts->pinctrl)) {
 		FTS_ERROR("Failed to get pinctrl, please check dts");
