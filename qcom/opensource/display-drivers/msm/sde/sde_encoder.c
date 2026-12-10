@@ -21,6 +21,7 @@
 #include <linux/kthread.h>
 #include <linux/debugfs.h>
 #include <linux/input.h>
+#include <linux/of.h>
 #include <linux/seq_file.h>
 #include <linux/sde_rsc.h>
 #include <linux/version.h>
@@ -2989,10 +2990,13 @@ static int sde_encoder_virt_modeset_rc(struct drm_encoder *drm_enc,
 					DRM_MODE_MATCH_TIMINGS);
 
 		if ((res_switch && sde_enc->disp_info.is_te_using_watchdog_timer) ||
+				(is_cmd_mode && msm_is_mode_seamless_dms(msm_mode) &&
+				 of_machine_is_compatible("qcom,shima")) ||
 			sde_encoder_is_cwb_disabling(drm_enc, drm_enc->crtc)) {
 			/*
-			 * add tx wait for sim panel to avoid wd timer getting
-			 * updated in middle of frame to avoid early vsync
+			 * Drain the previous command frame before changing
+			 * watchdog timing, disabling CWB or updating Shima DMS
+			 * resources and DSC.
 			 */
 			ret = sde_encoder_wait_for_event(drm_enc, MSM_ENC_TX_COMPLETE);
 			if (ret && ret != -EWOULDBLOCK) {
