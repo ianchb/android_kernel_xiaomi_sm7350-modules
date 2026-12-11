@@ -37,6 +37,15 @@ audio_modules.register(
     name = "q6_dlkm",
     path = DSP_PATH,
     conditional_srcs = {
+        "CONFIG_ELUS_PROXIMITY": [
+            "apr_elliptic.c",
+            "elliptic/elliptic.c",
+            "elliptic/elliptic_sysfs.c",
+            "elliptic/elliptic_mixer_controls.c",
+            "elliptic/io_modules/msm/elliptic_data_msm_io.c",
+            "elliptic/io_modules/userspace/elliptic_data_userspace_io.c",
+            "elliptic/io_modules/userspace/elliptic_data_userspace_ctrl.c",
+        ],
         "CONFIG_SND_SOC_MSM_QDSP6V2_INTF": [
             "msm-audio-event-notify.c",
             "q6_init.c",

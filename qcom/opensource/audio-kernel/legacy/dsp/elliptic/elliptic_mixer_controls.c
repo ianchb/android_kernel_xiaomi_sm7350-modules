@@ -776,6 +776,7 @@ int elliptic_system_configuration_param_get(
 	case ELLIPTIC_SYSTEM_CONFIGURATION_CALIBRATION_METHOD:
 		ucontrol->value.integer.value[0] =
 			elliptic_system_configuration_cache.calibration_method;
+		break;
 	case ELLIPTIC_SYSTEM_CONFIGURATION_DEBUG_MODE:
 		ucontrol->value.integer.value[0] =
 			elliptic_system_configuration_cache.debug_mode;
@@ -814,7 +815,7 @@ int elliptic_system_configuration_param_put(
 		(struct soc_mixer_control *)kcontrol->private_value;
 	struct elliptic_system_configuration_parameter param;
 
-	pr_err("%s: reg: %d shift: %d val: %d\n", __func__, mc->reg, mc->shift,
+	pr_err("%s: reg: %d shift: %d val: %ld\n", __func__, mc->reg, mc->shift,
 		ucontrol->value.integer.value[0]);
 
 	if (mc->reg != ELLIPTIC_SYSTEM_CONFIGURATION)

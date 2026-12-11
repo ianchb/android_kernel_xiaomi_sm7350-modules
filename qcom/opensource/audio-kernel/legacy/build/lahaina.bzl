@@ -43,6 +43,8 @@ def define_lahaina():
         config_options = [
             "CONFIG_SND_SOC_LAHAINA",
             "CONFIG_MIUS_IIO",
+            "CONFIG_ELUS_PROXIMITY",
+            "CONFIG_TARGET_PRODUCT_RENOIR",
             "CONFIG_SND_SOC_QDSP6V2",
             "CONFIG_QTI_PP",
             "CONFIG_SND_SOC_MSM_QDSP6V2_INTF",
