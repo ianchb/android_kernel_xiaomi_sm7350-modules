@@ -61,6 +61,12 @@ def _define_module(target, variant):
     xiaomi_hwid = target == "lahaina" and variant in ["perf", "consolidate"]
     if xiaomi_hwid:
         deps += ["//vendor/qcom/opensource/hwid:{}_hwid".format(tv)]
+        deps += select({
+            "//build/kernel/kleaf:socrepo_true": [
+                "//soc-repo:{}/drivers/dma-buf/heaps/qcom_dma_heaps".format(tv),
+            ],
+            "//build/kernel/kleaf:socrepo_false": [],
+        })
     ddk_module(
         name = "{}_camera".format(tv),
         out = "camera.ko",
@@ -305,7 +311,10 @@ def _define_module(target, variant):
         }) + select({
             ":haydn": ["TARGET_PRODUCT_HAYDN=1"],
             "//conditions:default": [],
-        }) + (["CONFIG_XIAOMI_CAMERA_HWID"] if xiaomi_hwid else []),
+        }) + (["CONFIG_XIAOMI_CAMERA_HWID"] if xiaomi_hwid else []) + select({
+            "//build/kernel/kleaf:socrepo_true": ["CONFIG_SHIMA_CAMERA_SECURE_CMA"] if xiaomi_hwid else [],
+            "//build/kernel/kleaf:socrepo_false": [],
+        }),
         deps = base_deps + sun_deps + deps + select({
             "//build/kernel/kleaf:socrepo_true": [
                 "//vendor/qcom/opensource/synx-kernel:synx_headers",

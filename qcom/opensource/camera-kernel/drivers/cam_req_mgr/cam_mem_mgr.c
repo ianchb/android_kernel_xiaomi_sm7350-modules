@@ -13,6 +13,9 @@
 #include <linux/debugfs.h>
 #if IS_REACHABLE(CONFIG_DMABUF_HEAPS)
 #include <linux/mem-buf.h>
+#ifdef CONFIG_SHIMA_CAMERA_SECURE_CMA
+#include <linux/qcom_dma_heap.h>
+#endif
 #include <soc/qcom/secure_buffer.h>
 #endif
 
@@ -432,7 +435,18 @@ EXPORT_SYMBOL(cam_mem_mgr_cache_ops);
 
 static void cam_mem_mgr_put_dma_heaps(void)
 {
-	CAM_DBG(CAM_MEM, "Releasing DMA Buf heaps usage");
+	struct dma_heap **heaps[] = {
+		&tbl.system_heap, &tbl.system_uncached_heap,
+		&tbl.camera_heap, &tbl.camera_uncached_heap,
+		&tbl.secure_display_heap, &tbl.secure_cma_heap,
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(heaps); i++) {
+		if (!IS_ERR_OR_NULL(*heaps[i]))
+			dma_heap_put(*heaps[i]);
+		*heaps[i] = NULL;
+	}
 }
 
 static int cam_mem_mgr_get_dma_heaps(void)
@@ -444,10 +458,11 @@ static int cam_mem_mgr_get_dma_heaps(void)
 	tbl.camera_heap = NULL;
 	tbl.camera_uncached_heap = NULL;
 	tbl.secure_display_heap = NULL;
+	tbl.secure_cma_heap = NULL;
 
 	tbl.system_heap = dma_heap_find("qcom,system");
 	if (IS_ERR_OR_NULL(tbl.system_heap)) {
-		rc = PTR_ERR(tbl.system_heap);
+		rc = tbl.system_heap ? PTR_ERR(tbl.system_heap) : -ENODEV;
 		CAM_ERR(CAM_MEM, "qcom system heap not found, rc=%d", rc);
 		tbl.system_heap = NULL;
 		goto put_heaps;
@@ -463,7 +478,8 @@ static int cam_mem_mgr_get_dma_heaps(void)
 			tbl.system_uncached_heap = NULL;
 		} else {
 			/* fatal, must need uncached heaps */
-			rc = PTR_ERR(tbl.system_uncached_heap);
+			rc = tbl.system_uncached_heap ?
+				PTR_ERR(tbl.system_uncached_heap) : -ENODEV;
 			CAM_ERR(CAM_MEM,
 				"qcom system-uncached heap not found, rc=%d",
 				rc);
@@ -474,11 +490,15 @@ static int cam_mem_mgr_get_dma_heaps(void)
 
 	tbl.secure_display_heap = dma_heap_find("qcom,display");
 	if (IS_ERR_OR_NULL(tbl.secure_display_heap)) {
-		rc = PTR_ERR(tbl.secure_display_heap);
-		CAM_ERR(CAM_MEM, "qcom,display heap not found, rc=%d",
-			rc);
 		tbl.secure_display_heap = NULL;
-		goto put_heaps;
+#ifdef CONFIG_SHIMA_CAMERA_SECURE_CMA
+		tbl.secure_cma_heap = dma_heap_find("qcom,secure-display");
+#endif
+		if (IS_ERR_OR_NULL(tbl.secure_cma_heap)) {
+			rc = -ENODEV;
+			CAM_ERR(CAM_MEM, "Display heap not found for protected camera buffers");
+			goto put_heaps;
+		}
 	}
 
 	tbl.camera_heap = dma_heap_find("qcom,camera");
@@ -532,6 +552,23 @@ static int cam_mem_util_get_dma_buf(size_t len,
 
 	if (tbl.alloc_profile_enable)
 		CAM_GET_TIMESTAMP(ts1);
+
+#ifdef CONFIG_SHIMA_CAMERA_SECURE_CMA
+	if ((cam_flags & CAM_MEM_FLAG_PROTECTED_MODE) && tbl.secure_cma_heap) {
+		u32 owners = QCOM_DMA_HEAP_FLAG_CP_CAMERA;
+
+		if (cam_flags & CAM_MEM_FLAG_CDSP_OUTPUT)
+			owners |= QCOM_DMA_HEAP_FLAG_CP_CDSP;
+
+		*buf = qcom_secure_cma_heap_alloc(tbl.secure_cma_heap, len, owners);
+		if (IS_ERR(*buf)) {
+			rc = PTR_ERR(*buf);
+			*buf = NULL;
+			return rc;
+		}
+		goto allocated;
+	}
+#endif
 
 	if ((cam_flags & CAM_MEM_FLAG_CACHE) ||
 		(tbl.force_cache_allocs &&
@@ -605,8 +642,6 @@ static int cam_mem_util_get_dma_buf(size_t len,
 			return rc;
 		}
 	}
-	*i_ino = file_inode((*buf)->file)->i_ino;
-
 	if (cam_flags & CAM_MEM_FLAG_PROTECTED_MODE) {
 		if (num_vmids >= CAM_MAX_VMIDS) {
 			CAM_ERR(CAM_MEM, "Insufficient array size for vmids %d", num_vmids);
@@ -627,6 +662,10 @@ static int cam_mem_util_get_dma_buf(size_t len,
 		}
 	}
 
+#ifdef CONFIG_SHIMA_CAMERA_SECURE_CMA
+allocated:
+#endif
+	*i_ino = file_inode((*buf)->file)->i_ino;
 	CAM_DBG(CAM_MEM, "Allocate success, len=%zu, *buf=%pK, i_ino=%lu", len, *buf, *i_ino);
 
 	if (tbl.alloc_profile_enable) {
