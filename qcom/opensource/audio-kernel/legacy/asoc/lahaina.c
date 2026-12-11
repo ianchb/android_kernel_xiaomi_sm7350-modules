@@ -8186,8 +8186,6 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 	struct snd_info_entry *entry;
 	struct snd_card *card = NULL;
 	struct msm_asoc_mach_data *pdata;
-	void *mbhc_calibration = NULL;
-	bool is_wcd937x = false;
 
 	pdata = snd_soc_card_get_drvdata(rtd->card);
 	if(!pdata)
@@ -8272,7 +8270,6 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 			return -EINVAL;
 		}
 		pr_err("%s is_wcd937x  is true \n",__func__);
-		is_wcd937x = true;
 	} else {
 		pr_debug("%s wcd938x is true \n",__func__);
 	}
@@ -8353,31 +8350,7 @@ done:
 	msm_common_dai_link_init(rtd);
 	pr_err("%s : codec_reg_done = true \n",__func__);
 
-	mbhc_calibration = def_wcd_mbhc_cal();
-	if (!mbhc_calibration)
-		return -ENOMEM;
-	wcd_mbhc_cfg.calibration = mbhc_calibration;
-	if (!is_wcd937x) {
-		pr_debug("%s wcd938x_mbhc_hs_detect  ",__func__);
-		ret = wcd938x_mbhc_hs_detect(component, &wcd_mbhc_cfg);
-	}
-	else {
-		pr_debug("%s wcd937x_mbhc_hs_detect  ",__func__);
-		ret = wcd937x_mbhc_hs_detect(component, &wcd_mbhc_cfg);
-	}
-	if (ret) {
-		dev_err(component->dev, "%s: mbhc hs detect failed, err:%d\n",
-				__func__, ret);
-		goto err_hs_detect;
-	}
 	return 0;
-
-err_hs_detect:
-	kfree(mbhc_calibration);
-	return ret;
-
-	msm_common_dai_link_init(rtd);
-        return 0;
 }
 
 static void msm_i2s_auxpcm_init(struct platform_device *pdev)
