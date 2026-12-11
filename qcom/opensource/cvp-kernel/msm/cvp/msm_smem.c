@@ -263,7 +263,8 @@ static int alloc_dma_mem(size_t size, u32 align, u32 flags, int map_kernel,
 	mem->flags = flags;
 
 	if (is_iommu_present(res)) {
-		heap = dma_heap_find("qcom,system");
+		heap = dma_heap_find(flags & SMEM_UNCACHED ?
+				    "qcom,system-uncached" : "qcom,system");
 		dprintk(CVP_MEM, "%s size %zx align %d flag %d\n",
 		__func__, size, align, mem->flags);
 	} else {
