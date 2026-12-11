@@ -7080,6 +7080,11 @@ static struct snd_soc_dai_link ext_disp_be_dai_link[] = {
 	},
 };
 
+static struct snd_soc_dai_link_component tert_mi2s_tfa_codecs[] = {
+	COMP_CODEC("tfa98xx.1-0034", "tfa98xx-aif-1-34"),
+	COMP_CODEC("tfa98xx.1-0035", "tfa98xx-aif-1-35"),
+};
+
 static struct snd_soc_dai_link msm_mi2s_be_dai_links[] = {
 	{
 		.name = LPASS_BE_PRI_MI2S_RX,
@@ -8014,6 +8019,21 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev, int w
 				memcpy(msm_lahaina_dai_links + total_links,
 					msm_mi2s_be_dai_links,
 					sizeof(msm_mi2s_be_dai_links));
+				if (of_property_match_string(dev->of_node,
+				    "asoc-codec-names", "tfa98xx.1-0034") >= 0 &&
+				    of_property_match_string(dev->of_node,
+				    "asoc-codec-names", "tfa98xx.1-0035") >= 0) {
+					for (i = 0; i < ARRAY_SIZE(msm_mi2s_be_dai_links); i++) {
+						struct snd_soc_dai_link *link =
+							&msm_lahaina_dai_links[total_links + i];
+
+						if (link->id != MSM_BACKEND_DAI_TERTIARY_MI2S_RX)
+							continue;
+						link->codecs = tert_mi2s_tfa_codecs;
+						link->num_codecs = ARRAY_SIZE(tert_mi2s_tfa_codecs);
+						break;
+					}
+				}
 				total_links +=
 					ARRAY_SIZE(msm_mi2s_be_dai_links);
 			}

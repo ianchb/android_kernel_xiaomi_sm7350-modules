@@ -46,6 +46,7 @@ def define_lahaina():
             "CONFIG_SND_SOC_QDSP6V2",
             "CONFIG_QTI_PP",
             "CONFIG_SND_SOC_MSM_QDSP6V2_INTF",
+            "CONFIG_SND_SOC_TFA9874_FOR_DAVI",
             "CONFIG_MSM_QDSP6_APRV2_RPMSG",
             "CONFIG_MSM_QDSP6_SSR",
             "CONFIG_DIGITAL_CDC_RSC_MGR",

@@ -66,7 +66,7 @@ ddk_module(
         "asoc/codecs/tfa98xx/src/tfa_init.c",
     ],
     includes = ["asoc/codecs/tfa98xx/inc"],
-    deps = [":audio_headers", ":lahaina_perf_platform_dlkm"],
-    local_defines = ["CONFIG_TARGET_PRODUCT_RENOIR"],
+    deps = [":audio_headers", ":lahaina_perf_platform_dlkm", ":lahaina_perf_q6_dlkm"],
+    local_defines = ["CONFIG_TARGET_PRODUCT_RENOIR", "TFA_NON_DSP_SOLUTION"],
     out = "tfa98xx_dlkm.ko",
 )

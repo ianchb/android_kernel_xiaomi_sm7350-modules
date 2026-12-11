@@ -12574,10 +12574,14 @@ int send_tfa_cal_apr(void *buf, int cmd_size, bool bRead)
 	memset(&mem_hdr, 0x00, sizeof(mem_hdr));
 	memset(&param_hdr, 0x00, sizeof(param_hdr));
 
-	if (0 == tfa_cal->map_data.dma_buf ) {
+	if (!buf || cmd_size <= 0 ||
+	    cmd_size > SZ_4K - sizeof(struct param_hdr_v3))
+		return -EINVAL;
+
+	if (!tfa_cal->map_data.mem_handle) {
 		/*Minimal chunk size is 4K*/
 		tfa_cal->map_data.map_size = SZ_4K;
-		result = msm_audio_ion_alloc(&(tfa_cal->map_data.dma_buf),
+		result = msm_audio_ion_alloc(&tfa_cal->map_data.mem_handle,
 								tfa_cal->map_data.map_size,
 								&(tfa_cal->cal_data.paddr),
 								&len,
@@ -12606,11 +12610,6 @@ int send_tfa_cal_apr(void *buf, int cmd_size, bool bRead)
 	port_index = q6audio_get_port_index(port_id);
 	if (port_index >= AFE_MAX_PORTS) {
 		pr_err("%s: Invalid AFE port = 0x%x\n", __func__, port_id);
-		goto err;
-	}
-
-	if (cmd_size > (SZ_4K - sizeof(struct param_hdr_v3))) {
-		pr_err("%s: Invalid payload size = %d\n", __func__, cmd_size);
 		result = -EINVAL;
 		goto err;
 	}
@@ -12668,6 +12667,7 @@ int send_tfa_cal_apr(void *buf, int cmd_size, bool bRead)
 			result = q6afe_get_params_v2(port_id, port_index, &mem_hdr, &param_hdr);
 			resp += sizeof(struct param_hdr_v1);
 		}
+		atomic_set(&this_afe.tfa_state, 0);
 
 		if (result) {
 			pr_err("%s: get response from port 0x%x failed %d\n", __func__, port_id, result);
@@ -13013,7 +13013,9 @@ int __init afe_init(void)
 void afe_exit(void)
 {
 #ifdef CONFIG_SND_SOC_TFA9874_FOR_DAVI
-	afe_unmap_rtac_block(&this_afe.tfa_cal.map_data.map_handle);
+	send_tfa_cal_unmap_memory();
+	if (this_afe.tfa_cal.map_data.mem_handle)
+		msm_audio_ion_free(this_afe.tfa_cal.map_data.mem_handle);
 #endif /*CONFIG_SND_SOC_TFA9874_FOR_DAVI*/
 
 #if defined(CONFIG_SND_SOC_AW88263S_TDM)
