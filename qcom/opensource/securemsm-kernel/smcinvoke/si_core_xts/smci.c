@@ -33,6 +33,76 @@
 #define SMCI_DEVICE_NAME "smcinvoke"
 #define SMCI_CLASS "smcinvoke-class"
 
+/* The original Mink wire format is shared by 32- and 64-bit clients. */
+struct mink_accept {
+	u32 has_resp, txn_id;
+	s32 result, cbobj_id;
+	u32 op, counts;
+	s32 reserved;
+	u32 argsize;
+	u64 buf_len, buf_addr;
+};
+
+union mink_arg {
+	struct smcinvoke_buf b;
+	struct {
+		s64 fd;
+		s32 server, reserved;
+	} o;
+};
+
+#define MINK_INVOKE _IOC(_IOC_READ | _IOC_WRITE, SMCINVOKE_IOC_MAGIC, 1, \
+			 offsetof(struct smcinvoke_cmd_req, reserved))
+#define MINK_ACCEPT _IOWR(SMCINVOKE_IOC_MAGIC, 2, struct mink_accept)
+#define MINK_SERVER _IOWR(SMCINVOKE_IOC_MAGIC, 3, u32)
+
+static_assert(MINK_INVOKE == 0xc0189801);
+static_assert(MINK_ACCEPT == 0xc0309802);
+static_assert(sizeof(union mink_arg) == 16);
+
+/* Expand backwards and compact forwards in the native argument allocation. */
+static int copy_mink_args(union smcinvoke_arg *args, u64 addr, int count,
+			  int buffers, bool output)
+{
+	union mink_arg *wire = (void *)args;
+	size_t bytes = count * sizeof(*wire);
+	int i;
+
+	if (!count)
+		return 0;
+	if (!output && copy_from_user(wire, u64_to_user_ptr(addr), bytes))
+		return -EFAULT;
+
+	for (i = 0; i < count; i++) {
+		int n = output ? i : count - 1 - i;
+
+		if (output) {
+			union smcinvoke_arg a = args[n];
+
+			if (n < buffers)
+				wire[n].b = a.b;
+			else {
+				if ((s32)a.o.cb_server_fd != a.o.cb_server_fd)
+					return -EOVERFLOW;
+				wire[n].o.fd = a.o.fd;
+				wire[n].o.server = a.o.cb_server_fd;
+				wire[n].o.reserved = 0;
+			}
+		} else {
+			union mink_arg a = wire[n];
+
+			if (n < buffers)
+				args[n].b = a.b;
+			else {
+				args[n].o.fd = a.o.fd;
+				args[n].o.cb_server_fd = a.o.server;
+				args[n].o.reserved = 0;
+			}
+		}
+	}
+	return output && copy_to_user(u64_to_user_ptr(addr), wire, bytes) ? -EFAULT : 0;
+}
+
 #define CREATE_TRACE_POINTS
 #include "trace_smci.h"
 
@@ -1185,7 +1255,11 @@ static long process_accept_req(struct server_info *si, struct smcinvoke_accept *
 {
 	struct cb_txn *cb_txn;
 
-	if (accept->argsize != sizeof(union smcinvoke_arg))
+	bool mink = accept->argsize == sizeof(union mink_arg);
+	size_t offset;
+	int count, buffers;
+
+	if (!mink && accept->argsize != sizeof(union smcinvoke_arg))
 		return -EINVAL;
 
 	trace_process_accept_req_handle(accept->txn_id, accept->has_resp);
@@ -1216,8 +1290,16 @@ static long process_accept_req(struct server_info *si, struct smcinvoke_accept *
 			/* Only parse arguments on SUCCESS. */
 
 			/* Only copy arguments that we expect, i.e. 'u_args_sz'. */
-			if (copy_from_user(cb_txn->u_args,
-				(void __user *)accept->buf_addr, cb_txn->u_args_sz)) {
+			count = cb_txn->u_args_sz / sizeof(*cb_txn->u_args);
+			for (buffers = 0; buffers < count &&
+			     (cb_txn->args[buffers].type == SI_AT_IB ||
+			      cb_txn->args[buffers].type == SI_AT_OB); buffers++)
+				;
+			if (mink ? (count * sizeof(union mink_arg) > accept->buf_len ||
+				    copy_mink_args(cb_txn->u_args, accept->buf_addr,
+						   count, buffers, false)) :
+			    copy_from_user(cb_txn->u_args, u64_to_user_ptr(accept->buf_addr),
+					   cb_txn->u_args_sz)) {
 
 				errno = -EFAULT;
 			} else {
@@ -1285,8 +1367,33 @@ wait_on_request:
 		accept->op = cb_txn->op;
 		accept->txn_id = cb_txn->context_id;
 
+		count = cb_txn->u_args_sz / sizeof(*cb_txn->u_args);
+		offset = count * accept->argsize;
+		if (mink) {
+			size_t end = offset;
+
+			if (end > accept->buf_len ||
+			    accept->buf_addr > U64_MAX - accept->buf_len ||
+			    (s32)accept->cbobj_id != accept->cbobj_id)
+				goto out_failed;
+			for (int i = 0; i < count; i++) {
+				struct si_arg *a = &cb_txn->args[i];
+
+				if (a->type != SI_AT_IB && a->type != SI_AT_OB)
+					break;
+				if (end > SIZE_MAX - 7)
+					goto out_failed;
+				end = ALIGN(end, 8);
+				if (end > accept->buf_len || a->b.size > accept->buf_len - end)
+					goto out_failed;
+				end += a->b.size;
+			}
+		} else {
+			offset = ALIGN(accept->buf_addr + offset, 8) - accept->buf_addr;
+		}
+
 		if (marshal_in_cb_req(cb_txn->u_args,
-			(void __user *)ALIGN(accept->buf_addr + cb_txn->u_args_sz, 8),
+			u64_to_user_ptr(accept->buf_addr + offset),
 				&accept->counts, cb_txn->args, si)) {
 
 			goto out_failed;
@@ -1295,8 +1402,10 @@ wait_on_request:
 		pr_debug("%s pick request with arguments (%04x) and op %d (context_id %llu)\n",
 			si->comm, accept->counts, accept->op, accept->txn_id);
 
-		if (copy_to_user((void __user *)accept->buf_addr,
-			cb_txn->u_args, cb_txn->u_args_sz)) {
+		if (mink ? copy_mink_args(cb_txn->u_args, accept->buf_addr, count,
+					  OBJECT_COUNTS_NUM_buffers(accept->counts), true) :
+		    copy_to_user(u64_to_user_ptr(accept->buf_addr),
+				 cb_txn->u_args, cb_txn->u_args_sz)) {
 
 			/* TODO. We need to do some cleanup for 'marshal_in_cb_req'. */
 
@@ -1334,6 +1443,32 @@ static long server_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	struct server_info *si = filp->private_data;
 
 	switch (cmd) {
+	case MINK_ACCEPT: {
+		struct mink_accept req;
+		struct smcinvoke_accept cb = {};
+
+		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
+			return -EFAULT;
+		if (req.argsize != sizeof(union mink_arg))
+			return -EINVAL;
+		cb.has_resp = req.has_resp;
+		cb.txn_id = req.txn_id;
+		cb.result = req.result;
+		cb.argsize = req.argsize;
+		cb.buf_addr = req.buf_addr;
+		cb.buf_len = req.buf_len;
+		ret = process_accept_req(si, &cb);
+		if (ret == -ERESTARTSYS && put_user(0, (u32 __user *)arg))
+			return -EFAULT;
+		if (ret)
+			return ret;
+		req.has_resp = 0;
+		req.txn_id = cb.txn_id;
+		req.cbobj_id = cb.cbobj_id;
+		req.op = cb.op;
+		req.counts = cb.counts;
+		return copy_to_user((void __user *)arg, &req, sizeof(req)) ? -EFAULT : 0;
+	}
 	case SMCINVOKE_IOCTL_ACCEPT_REQ: {
 		struct smcinvoke_accept accept;
 
@@ -1343,6 +1478,8 @@ static long server_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		if (copy_from_user(&accept, (void __user *)arg, sizeof(accept)))
 			return -EFAULT;
 
+		if (accept.argsize != sizeof(union smcinvoke_arg))
+			return -EINVAL;
 		ret = process_accept_req(si, &accept);
 		if (ret == -ERESTARTSYS) {
 			struct smcinvoke_accept __user *a = (struct smcinvoke_accept __user *)arg;
@@ -1444,7 +1581,8 @@ static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned lon
 
 	struct si_object *object = filp->private_data;
 
-	struct smcinvoke_cmd_req u_req;	/* User request. */
+	bool mink = cmd == MINK_INVOKE;
+	struct smcinvoke_cmd_req u_req = {};	/* User request. */
 	union smcinvoke_arg *u_args;	/* Array of arguments as passed from userspace. */
 	int u_args_nr;					/* Total number of arguments in 'u_args'. */
 
@@ -1454,10 +1592,10 @@ static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned lon
 
 	/* Do some sanity check! */
 
-	if (_IOC_SIZE(cmd) != sizeof(u_req))
+	if (!mink && cmd != SMCINVOKE_IOCTL_INVOKE_REQ)
 		return -EINVAL;
 
-	if (copy_from_user(&u_req, (void __user *)arg, sizeof(u_req)))
+	if (copy_from_user(&u_req, (void __user *)arg, _IOC_SIZE(cmd)))
 		return -EFAULT;
 
 	if (typeof_si_object(object) == SI_OT_ROOT) {
@@ -1478,7 +1616,7 @@ static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned lon
 		}
 	}
 
-	if (u_req.argsize != sizeof(union smcinvoke_arg))
+	if (u_req.argsize != (mink ? sizeof(union mink_arg) : sizeof(*u_args)))
 		return -EINVAL;
 
 	/* Allocate and initialize resources. */
@@ -1490,7 +1628,7 @@ static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned lon
 	trace_process_invoke_req_handle(cmd, u_req.op, u_req.counts);
 
 	u_args_nr = OBJECT_COUNTS_TOTAL(u_req.counts);
-	u_args = kcalloc(u_args_nr, u_req.argsize, GFP_KERNEL);
+	u_args = kcalloc(u_args_nr, sizeof(*u_args), GFP_KERNEL);
 	if (!u_args) {
 		ret = -ENOMEM;
 
@@ -1506,7 +1644,12 @@ static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned lon
 	}
 
 	/* Copy argument array from userspace. */
-	if (copy_from_user(u_args, (void __user *)u_req.args, u_args_nr * u_req.argsize)) {
+	if (mink) {
+		ret = copy_mink_args(u_args, u_req.args, u_args_nr,
+				     OBJECT_COUNTS_NUM_buffers(u_req.counts), false);
+		if (ret)
+			goto out_failed;
+	} else if (copy_from_user(u_args, (void __user *)u_req.args, u_args_nr * u_req.argsize)) {
 		ret = -EFAULT;
 
 		goto out_failed;
@@ -1582,7 +1725,12 @@ static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned lon
 			goto out_failed;
 		}
 
-		if (copy_to_user((void __user *)u_req.args, u_args, u_args_nr * u_req.argsize)) {
+		if (mink) {
+			ret = copy_mink_args(u_args, u_req.args, u_args_nr,
+					     OBJECT_COUNTS_NUM_buffers(u_req.counts), true);
+			if (ret)
+				goto out_failed;
+		} else if (copy_to_user((void __user *)u_req.args, u_args, u_args_nr * u_req.argsize)) {
 			ret = -EFAULT;
 
 			goto out_failed;
@@ -1598,7 +1746,7 @@ static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned lon
 	}
 
 	/* Copy u_req.result back! */
-	if (copy_to_user((void __user *)arg, &u_req, sizeof(u_req))) {
+	if (copy_to_user((void __user *)arg, &u_req, _IOC_SIZE(cmd))) {
 		ret = -EFAULT;
 
 		goto out_failed;
@@ -1627,6 +1775,7 @@ static long qtee_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	long ret;
 
 	switch (cmd) {
+	case MINK_INVOKE:
 	case SMCINVOKE_IOCTL_INVOKE_REQ:
 		ret = process_invoke_req(filp, cmd, arg);
 		break;
@@ -1701,9 +1850,11 @@ static long root_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	long ret;
 
 	switch (cmd) {
+	case MINK_INVOKE:
 	case SMCINVOKE_IOCTL_INVOKE_REQ:
 		ret = process_invoke_req(filp, cmd, arg);
 		break;
+	case MINK_SERVER:
 	case SMCINVOKE_IOCTL_SERVER_REQ:
 		ret = process_server_req(filp, cmd, arg);
 		break;
