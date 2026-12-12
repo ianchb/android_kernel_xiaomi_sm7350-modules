@@ -2224,7 +2224,7 @@ struct afe_port_cmd_set_param_v2 {
 	struct mem_mapping_hdr mem_hdr;
 
 	/* The parameter data to be filled when sent inband */
-	u8 param_data[0];
+	u8 param_data[];
 } __packed;
 
 #define AFE_PORT_CMD_SET_PARAM_V3 0x000100FA
@@ -2251,7 +2251,7 @@ struct afe_port_cmd_set_param_v3 {
 	 * The parameter data to be filled when sent inband.
 	 * Must include param_hdr packed correctly.
 	 */
-	u8 param_data[0];
+	u8 param_data[];
 } __packed;
 
 /* Payload of the #AFE_PARAM_ID_LOOPBACK_GAIN_PER_PATH parameter,
