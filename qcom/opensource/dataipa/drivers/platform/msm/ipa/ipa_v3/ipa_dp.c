@@ -1452,9 +1452,10 @@ static int ipa3_rmnet_mem_notifier(struct notifier_block *this,
 	return NOTIFY_DONE;
 }
 
-static struct notifier_block ipa3_rmnet_mem_blk = {
-	.notifier_call = ipa3_rmnet_mem_notifier,
-	.priority = INT_MAX,
+/* WAN and coalescing WAN can be active and torn down independently. */
+static struct notifier_block ipa3_rmnet_mem_blk[] = {
+	{ .notifier_call = ipa3_rmnet_mem_notifier, .priority = INT_MAX },
+	{ .notifier_call = ipa3_rmnet_mem_notifier, .priority = INT_MAX },
 };
 #endif
 
@@ -1846,7 +1847,8 @@ int ipa_setup_sys_pipe(struct ipa_sys_connect_params *sys_in, u32 *clnt_hdl)
 				IPADBG("Temp pool capacity for client:%d, value:%u\n",
 						sys_in->client,
 						atomic_read(&ipa3_ctx->ipa_temp_pool_capacity));
-				rmnet_mem_register_notifier(&ipa3_rmnet_mem_blk);
+				rmnet_mem_register_notifier(&ipa3_rmnet_mem_blk[
+					sys_in->client == IPA_CLIENT_APPS_WAN_COAL_CONS]);
 #endif
 			}
 			atomic_set(&ep->sys->repl->pending, 0);
@@ -3947,7 +3949,8 @@ static void ipa3_cleanup_rx(struct ipa3_sys_context *sys)
 #ifdef CONFIG_IPA_RMNET_MEM
 		if (sys->ep->client == IPA_CLIENT_APPS_WAN_CONS ||
 			sys->ep->client == IPA_CLIENT_APPS_WAN_COAL_CONS) {
-			rmnet_mem_unregister_notifier(&ipa3_rmnet_mem_blk);
+			rmnet_mem_unregister_notifier(&ipa3_rmnet_mem_blk[
+				sys->ep->client == IPA_CLIENT_APPS_WAN_COAL_CONS]);
 		}
 #endif
 	}
