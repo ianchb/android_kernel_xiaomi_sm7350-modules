@@ -5,19 +5,19 @@ load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 def define_rmnet_ctl_module(target, variant):
     kernel_build_variant = "{}_{}".format(target, variant)
     deps_ctl = select({
-        "//build/qcom_build_extensions:qtisocrepo_true": [
-            "//soc-repo:all_headers",
-            "//soc-repo:{}/drivers/soc/qcom/qmi_helpers".format(kernel_build_variant),
-            "//soc-repo:{}/kernel/trace/qcom_ipc_logging".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_true": [
+            "//vendor/xiaomi/sm7350:all_headers",
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/qmi_helpers".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350:{}/kernel/trace/qcom_ipc_logging".format(kernel_build_variant),
         ],
-        "//build/qcom_build_extensions:qtisocrepo_false": [
+        "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_false": [
             "//msm-kernel:all_headers",
         ],
     })
 
     kernel_build = select({
-        "//build/qcom_build_extensions:qtisocrepo_true": "//soc-repo:{}_base_kernel".format(kernel_build_variant),
-        "//build/qcom_build_extensions:qtisocrepo_false": "//msm-kernel:{}".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_false": "//msm-kernel:{}".format(kernel_build_variant),
     })
 
     ddk_module(
@@ -78,8 +78,8 @@ def define_rmnet_ctl_module(target, variant):
         },
         kernel_build = kernel_build,
         deps = deps_ctl + [
-            "//vendor/qcom/opensource/dataipa:{}_ipam".format(kernel_build_variant),
-            "//vendor/qcom/opensource/dataipa:include_headers",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/dataipa:{}_ipam".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/dataipa:include_headers",
         ],
     )
 
@@ -90,30 +90,30 @@ def define_rmnet_core_module(target, variant):
     #The below will take care of the defconfig
     #include_defconfig = ":{}_defconfig".format(variant)
     deps_core = select({
-        "//build/qcom_build_extensions:qtisocrepo_true": [
-            "//soc-repo:all_headers",
-            "//soc-repo:{}/drivers/soc/qcom/qmi_helpers".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_true": [
+            "//vendor/xiaomi/sm7350:all_headers",
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/qmi_helpers".format(kernel_build_variant),
         ],
-        "//build/qcom_build_extensions:qtisocrepo_false": [
+        "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_false": [
             "//msm-kernel:all_headers",
         ],
     })
 
     kernel_build = select({
-        "//build/qcom_build_extensions:qtisocrepo_true": "//soc-repo:{}_base_kernel".format(kernel_build_variant),
-        "//build/qcom_build_extensions:qtisocrepo_false": "//msm-kernel:{}".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_false": "//msm-kernel:{}".format(kernel_build_variant),
     })
 
     rmnet_core_deps = deps_core + [
         ":rmnet_core_headers",
-        "//vendor/qcom/opensource/datarmnet-ext/mem:{}_rmnet_mem".format(kernel_build_variant),
-        "//vendor/qcom/opensource/datarmnet-ext/mem:rmnet_mem_uapi_headers",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/datarmnet-ext/mem:{}_rmnet_mem".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/datarmnet-ext/mem:rmnet_mem_uapi_headers",
     ]
     if target != "shikra":
         rmnet_core_deps += [
             ":{}_rmnet_ctl".format(kernel_build_variant),
-            "//vendor/qcom/opensource/dataipa:{}_ipam".format(kernel_build_variant),
-            "//vendor/qcom/opensource/dataipa:include_headers",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/dataipa:{}_ipam".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/dataipa:include_headers",
         ]
 
     rmnet_core_srcs = [

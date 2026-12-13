@@ -1,5 +1,5 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module", "ddk_headers")
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 load(":build/target_variants.bzl", "get_all_variants")
 
 msm_kgsl_includes = [
@@ -92,18 +92,18 @@ def external_deps(target, variant):
     # Add msm_hw_fence in the dependency and defconfig lists for targets that use it
     if target in [ "pineapple" ]:
         deplist = deplist + [
-            "//vendor/qcom/opensource/mm-drivers/hw_fence:{}_msm_hw_fence".format(tv),
-            "//vendor/qcom/opensource/mm-drivers/hw_fence:hw_fence_headers"
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/mm-drivers/hw_fence:{}_msm_hw_fence".format(tv),
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/mm-drivers/hw_fence:hw_fence_headers"
             ]
         defconfigs = defconfigs + [
-            "//vendor/qcom/opensource/mm-drivers/hw_fence:defconfig"
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/mm-drivers/hw_fence:defconfig"
             ]
 
     # Add synx-kernel in the dependency list for targets that use it for hardware fences
     if target in [ "sun", "niobe", "seraph", "canoe", "alor-le" ]:
         deplist = deplist + [
-            "//vendor/qcom/opensource/synx-kernel:{}_modules".format(tv),
-            "//vendor/qcom/opensource/synx-kernel:synx_headers"
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/synx-kernel:{}_modules".format(tv),
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/synx-kernel:synx_headers"
             ]
 
     if target in [
@@ -120,7 +120,7 @@ def external_deps(target, variant):
         "shikra"
         ]:
         deplist = deplist + [
-            "//vendor/qcom/opensource/mm-drivers/hw_fence:hw_fence_headers"
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/mm-drivers/hw_fence:hw_fence_headers"
             ]
 
     native.genrule(
@@ -139,41 +139,41 @@ def define_target_variant_module(target, variant):
     if target in [ "neo-la" ]:
         kernel_build = select({
             "//build/kernel/kleaf:microxr_kernel_build_true": "//:target_kernel_build",
-            "//build/kernel/kleaf:socrepo_true": "//soc-repo:{}_base_kernel".format(tv),
+            "//vendor/xiaomi/sm7350:socrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(tv),
             "//conditions:default": "//msm-kernel:{}".format(tv),
         })
     else:
         kernel_build = select({
-            "//build/kernel/kleaf:socrepo_true": "//soc-repo:{}_base_kernel".format(tv),
-            "//build/kernel/kleaf:socrepo_false": "//msm-kernel:{}".format(tv),
+            "//vendor/xiaomi/sm7350:socrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(tv),
+            "//vendor/xiaomi/sm7350:socrepo_false": "//msm-kernel:{}".format(tv),
         })
 
     ext_deps = external_deps(target, variant)
 
     ddk_deps = select({
-                "//build/kernel/kleaf:socrepo_true": [
-                  "//soc-repo:all_headers",
-                  "//soc-repo:{}/drivers/clk/qcom/clk-qcom".format(tv),
-                  "//soc-repo:{}/drivers/devfreq/governor_msm_adreno_tz".format(tv),
-                  "//soc-repo:{}/drivers/firmware/qcom/qcom-scm".format(tv),
-                  "//soc-repo:{}/drivers/hwtracing/coresight/coresight".format(tv),
-                  "//soc-repo:{}/drivers/iommu/qcom_iommu_util".format(tv),
-                  "//soc-repo:{}/drivers/remoteproc/qcom_q6v5_pas".format(tv),
-                  "//soc-repo:{}/drivers/soc/qcom/cmd-db".format(tv),
-                  "//soc-repo:{}/drivers/soc/qcom/dcvs/qcom-dcvs".format(tv),
-                  "//soc-repo:{}/drivers/soc/qcom/llcc-qcom".format(tv),
-                  "//soc-repo:{}/drivers/soc/qcom/mdt_loader".format(tv),
-                  "//soc-repo:{}/drivers/soc/qcom/mem_buf/mem_buf_dev".format(tv),
-                  "//soc-repo:{}/drivers/soc/qcom/minidump".format(tv),
-                  "//soc-repo:{}/drivers/soc/qcom/msm_performance".format(tv),
-                  "//soc-repo:{}/drivers/soc/qcom/qcom_aoss".format(tv),
-                  "//soc-repo:{}/drivers/soc/qcom/qcom_va_minidump".format(tv),
-                  "//soc-repo:{}/drivers/soc/qcom/secure_buffer".format(tv),
-                  "//soc-repo:{}/drivers/soc/qcom/socinfo".format(tv),
-                  "//soc-repo:{}/kernel/msm_sysstats".format(tv),
-                  #"//vendor/qcom/opensource/securemsm-kernel:{}_smcinvoke_dlkm".format(tv),
+                "//vendor/xiaomi/sm7350:socrepo_true": [
+                  "//vendor/xiaomi/sm7350:all_headers",
+                  "//vendor/xiaomi/sm7350:{}/drivers/clk/qcom/clk-qcom".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/devfreq/governor_msm_adreno_tz".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/firmware/qcom/qcom-scm".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/hwtracing/coresight/coresight".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/iommu/qcom_iommu_util".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/remoteproc/qcom_q6v5_pas".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/cmd-db".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/dcvs/qcom-dcvs".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/llcc-qcom".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/mdt_loader".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/mem_buf/mem_buf_dev".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/minidump".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/msm_performance".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/qcom_aoss".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/qcom_va_minidump".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/secure_buffer".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/socinfo".format(tv),
+                  "//vendor/xiaomi/sm7350:{}/kernel/msm_sysstats".format(tv),
+                  #"//vendor/xiaomi/sm7350-modules/qcom/opensource/securemsm-kernel:{}_smcinvoke_dlkm".format(tv),
                 ],
-                "//build/kernel/kleaf:socrepo_false": [ "//msm-kernel:all_headers" ],
+                "//vendor/xiaomi/sm7350:socrepo_false": [ "//msm-kernel:all_headers" ],
         })
 
     ddk_module(
@@ -201,7 +201,7 @@ def define_target_variant_module(target, variant):
         deps = ddk_deps + ext_deps,
         includes = ["include", "."],
         kernel_build = kernel_build,
-        visibility = ["//soc-repo:__pkg__"] if tv == "lahaina_perf" else ["//visibility:private"]
+        visibility = ["//vendor/xiaomi/sm7350:__pkg__"] if tv == "lahaina_perf" else ["//visibility:private"]
     )
 
     copy_to_dist_dir(

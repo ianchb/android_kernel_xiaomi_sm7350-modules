@@ -7,7 +7,7 @@ filegroup(
 
 ddk_module(
     name = "lahaina_perf_cyttsp5",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = [
         "cyttsp5_core.c",
         "cyttsp5_devtree.c",
@@ -17,9 +17,9 @@ ddk_module(
         ":headers",
     ],
     deps = [
-        "//soc-repo:all_headers",
-        "//vendor/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
-        "//soc-repo:lahaina_perf/drivers/soc/qcom/panel_event_notifier",
+        "//vendor/xiaomi/sm7350:all_headers",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/soc/qcom/panel_event_notifier",
     ],
     local_defines = [
         "CONFIG_TOUCHSCREEN_CYPRESS_CYTTSP5_MODULE",
@@ -32,7 +32,7 @@ ddk_module(
 [
     ddk_module(
         name = "lahaina_perf_cyttsp5_" + component,
-        kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+        kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
         srcs = ["cyttsp5_" + component + ".c", ":headers"],
         deps = [":lahaina_perf_cyttsp5"],
         local_defines = ["CONFIG_TOUCHSCREEN_CYPRESS_CYTTSP5_MODULE", "CONFIG_TOUCHSCREEN_CYPRESS_CYTTSP5_DEVICETREE_SUPPORT"],

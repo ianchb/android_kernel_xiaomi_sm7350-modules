@@ -2,7 +2,7 @@ load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 
 ddk_module(
     name = "lahaina_perf_aw8622x",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = glob(["*.c", "*.h"]),
     out = "haptic.ko",
 )

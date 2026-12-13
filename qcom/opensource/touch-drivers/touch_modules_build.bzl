@@ -45,27 +45,27 @@ def touch_module_entry(hdrs = []):
 def define_target_variant_modules(target, variant, registry, modules, config_options = [], vm_target = False):
     kernel_build = "{}_{}".format(target, variant)
     kernel_build_label = select({
-        "//build/kernel/kleaf:socrepo_true": "//soc-repo:{}_base_kernel".format(kernel_build),
-        "//build/kernel/kleaf:socrepo_false": "//msm-kernel:{}".format(kernel_build),
+        "//vendor/xiaomi/sm7350:socrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(kernel_build),
+        "//vendor/xiaomi/sm7350:socrepo_false": "//msm-kernel:{}".format(kernel_build),
     })
     modules = [registry.get(module_name) for module_name in modules]
     options = _get_kernel_build_options(modules, config_options)
     build_print = lambda message: print("{}: {}".format(kernel_build, message))
     formatter = lambda s: s.replace("%b", kernel_build).replace("%t", target)
     socrepo_deps = [
-        "//soc-repo:all_headers",
-        "//soc-repo:{}/drivers/pinctrl/qcom/pinctrl-msm".format(kernel_build),
-        "//soc-repo:{}/drivers/virt/gunyah/gh_mem_notifier".format(kernel_build),
-        "//soc-repo:{}/drivers/virt/gunyah/gh_irq_lend".format(kernel_build),
-        "//soc-repo:{}/drivers/virt/gunyah/gh_rm_drv".format(kernel_build),
-        "//soc-repo:{}/drivers/soc/qcom/panel_event_notifier".format(kernel_build),
+        "//vendor/xiaomi/sm7350:all_headers",
+        "//vendor/xiaomi/sm7350:{}/drivers/pinctrl/qcom/pinctrl-msm".format(kernel_build),
+        "//vendor/xiaomi/sm7350:{}/drivers/virt/gunyah/gh_mem_notifier".format(kernel_build),
+        "//vendor/xiaomi/sm7350:{}/drivers/virt/gunyah/gh_irq_lend".format(kernel_build),
+        "//vendor/xiaomi/sm7350:{}/drivers/virt/gunyah/gh_rm_drv".format(kernel_build),
+        "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/panel_event_notifier".format(kernel_build),
     ]
     if target in ("art-tuivm", "art-oemvm"):
-        socrepo_deps.append("//soc-repo:{}/drivers/virt/gunyah/gunyah_crash_cleaner".format(kernel_build))
+        socrepo_deps.append("//vendor/xiaomi/sm7350:{}/drivers/virt/gunyah/gunyah_crash_cleaner".format(kernel_build))
 
     deps = select({
-        "//build/kernel/kleaf:socrepo_true": socrepo_deps,
-        "//build/kernel/kleaf:socrepo_false": ["//msm-kernel:all_headers"],
+        "//vendor/xiaomi/sm7350:socrepo_true": socrepo_deps,
+        "//vendor/xiaomi/sm7350:socrepo_false": ["//msm-kernel:all_headers"],
     })
 
     all_module_rules = []

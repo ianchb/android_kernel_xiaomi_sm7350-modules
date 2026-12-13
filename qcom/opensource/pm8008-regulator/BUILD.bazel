@@ -1,10 +1,10 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 
-package(default_visibility = ["//soc-repo:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
+package(default_visibility = ["//vendor/xiaomi/sm7350:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
 
 ddk_module(
     name = "lahaina_perf_pm8008_legacy",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = ["qcom_pm8008-regulator.c"],
     out = "qcom_pm8008-regulator.ko",
 )

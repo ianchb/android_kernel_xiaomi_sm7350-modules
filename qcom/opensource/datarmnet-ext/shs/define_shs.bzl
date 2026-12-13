@@ -1,4 +1,4 @@
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 
 def define_shs(target, variant):
@@ -6,16 +6,16 @@ def define_shs(target, variant):
     include_base = "../../../{}".format(native.package_name())
 
     deps_shs = select({
-	"//build/qcom_build_extensions:qtisocrepo_true": [
-		"//soc-repo:all_headers",
-		"//soc-repo:{}/kernel/sched/walt/sched-walt".format(kernel_build_variant),
+	"//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_true": [
+		"//vendor/xiaomi/sm7350:all_headers",
+		"//vendor/xiaomi/sm7350:{}/kernel/sched/walt/sched-walt".format(kernel_build_variant),
 	],
-	"//build/qcom_build_extensions:qtisocrepo_false": ["//msm-kernel:all_headers"],
+	"//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_false": ["//msm-kernel:all_headers"],
     })
 
     kernel_build = select({
-	"//build/qcom_build_extensions:qtisocrepo_true": "//soc-repo:{}_base_kernel".format(kernel_build_variant),
-	"//build/qcom_build_extensions:qtisocrepo_false": "//msm-kernel:{}".format(kernel_build_variant),
+	"//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(kernel_build_variant),
+	"//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_false": "//msm-kernel:{}".format(kernel_build_variant),
     })
 
 
@@ -45,8 +45,8 @@ def define_shs(target, variant):
 	kernel_build = kernel_build,
 	deps = deps_shs + [
 		":include_headers",
-		"//vendor/qcom/opensource/datarmnet:{}_rmnet_core".format(kernel_build_variant),
-		"//vendor/qcom/opensource/datarmnet:rmnet_core_headers",
+		"//vendor/xiaomi/sm7350-modules/qcom/opensource/datarmnet:{}_rmnet_core".format(kernel_build_variant),
+		"//vendor/xiaomi/sm7350-modules/qcom/opensource/datarmnet:rmnet_core_headers",
         ],
         copts = ["-Wno-misleading-indentation"],
     )

@@ -6,8 +6,8 @@ package(
 
 ddk_module(
     name = "lahaina_perf_ir_spi",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = ["ir-spi.c"],
-    deps = ["//soc-repo:all_headers"],
+    deps = ["//vendor/xiaomi/sm7350:all_headers"],
     out = "ir-spi.ko",
 )

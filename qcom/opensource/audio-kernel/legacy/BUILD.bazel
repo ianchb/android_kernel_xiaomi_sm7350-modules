@@ -58,7 +58,7 @@ define_lahaina()
 
 ddk_module(
     name = "lahaina_perf_tfa98xx_dlkm",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = glob(["asoc/codecs/tfa98xx/inc/*.h"]) + [
         "asoc/codecs/tfa98xx/src/tfa98xx.c",
         "asoc/codecs/tfa98xx/src/tfa_container.c",

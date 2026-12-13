@@ -1,6 +1,6 @@
 # TODO
 # Add ddk module definition for frpc-trusted driver
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 
 load(
     "//build/kernel/kleaf:kernel.bzl",
@@ -21,20 +21,20 @@ def define_modules(target, variant, load_cdsp):
         ]
 
     kernel_build = select({
-        "//build/kernel/kleaf:socrepo_true": "//soc-repo:{}_base_kernel".format(kernel_build_variant),
-        "//build/kernel/kleaf:socrepo_false": "//msm-kernel:{}".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350:socrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350:socrepo_false": "//msm-kernel:{}".format(kernel_build_variant),
     })
     ddk_deps = select({
-        "//build/kernel/kleaf:socrepo_true":[
-            "//soc-repo:all_headers",
-            "//soc-repo:{}/drivers/firmware/qcom/qcom-scm".format(kernel_build_variant),
-            "//soc-repo:{}/drivers/soc/qcom/mem_buf/mem_buf_dev".format(kernel_build_variant),
-            "//soc-repo:{}/drivers/soc/qcom/pdr_interface".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350:socrepo_true":[
+            "//vendor/xiaomi/sm7350:all_headers",
+            "//vendor/xiaomi/sm7350:{}/drivers/firmware/qcom/qcom-scm".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/mem_buf/mem_buf_dev".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/pdr_interface".format(kernel_build_variant),
         ],
-        "//build/kernel/kleaf:socrepo_false": ["//msm-kernel:all_headers"],
+        "//vendor/xiaomi/sm7350:socrepo_false": ["//msm-kernel:all_headers"],
     })
 
-    # Path to dsp folder from soc-repo/include/trace directory
+    # Path to dsp folder from vendor/xiaomi/sm7350/include/trace directory
     trace_include_path = "../../../{}/dsp".format(native.package_name())
 
     ddk_module(

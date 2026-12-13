@@ -1,14 +1,14 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 
-package(default_visibility = ["//soc-repo:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
+package(default_visibility = ["//vendor/xiaomi/sm7350:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
 
 ddk_module(
     name = "lahaina_perf_renoir_ion",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = ["ion-uapi.h", "renoir_ion.c"],
     deps = [
-        "//soc-repo:all_headers",
-        "//soc-repo:lahaina_perf/drivers/dma-buf/heaps/qcom_dma_heaps",
+        "//vendor/xiaomi/sm7350:all_headers",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/dma-buf/heaps/qcom_dma_heaps",
     ],
     out = "renoir_ion.ko",
 )

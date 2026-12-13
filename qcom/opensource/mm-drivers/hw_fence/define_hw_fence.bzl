@@ -1,26 +1,26 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
-load("//vendor/qcom/opensource/mm-drivers:target_variants.bzl", "get_all_variants")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350-modules/qcom/opensource/mm-drivers:target_variants.bzl", "get_all_variants")
 
 def _define_module(target, variant):
     tv = "{}_{}".format(target, variant)
 
     deps = select({
-        "//build/kernel/kleaf:socrepo_true": [
-            "//soc-repo:all_headers",
-            "//soc-repo:{}/drivers/remoteproc/rproc_qcom_common".format(tv),
-            "//soc-repo:{}/drivers/remoteproc/qcom_q6v5_pas".format(tv),
-            "//soc-repo:{}/drivers/virt/gunyah/gh_dbl".format(tv),
-            "//soc-repo:{}/drivers/virt/gunyah/gh_rm_drv".format(tv),
-            "//soc-repo:{}/drivers/firmware/qcom/qcom-scm".format(tv),
+        "//vendor/xiaomi/sm7350:socrepo_true": [
+            "//vendor/xiaomi/sm7350:all_headers",
+            "//vendor/xiaomi/sm7350:{}/drivers/remoteproc/rproc_qcom_common".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/remoteproc/qcom_q6v5_pas".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/virt/gunyah/gh_dbl".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/virt/gunyah/gh_rm_drv".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/firmware/qcom/qcom-scm".format(tv),
         ],
-        "//build/kernel/kleaf:socrepo_false": [
+        "//vendor/xiaomi/sm7350:socrepo_false": [
             "//msm-kernel:all_headers",
         ],
     })
     kernel_build = select({
-        "//build/kernel/kleaf:socrepo_true": "//soc-repo:{}_base_kernel".format(tv),
-        "//build/kernel/kleaf:socrepo_false": "//msm-kernel:{}".format(tv),
+        "//vendor/xiaomi/sm7350:socrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(tv),
+        "//vendor/xiaomi/sm7350:socrepo_false": "//msm-kernel:{}".format(tv),
     })
 
     if target in ["pineapple"]:
@@ -53,8 +53,8 @@ def _define_module(target, variant):
             },
         },
         deps = deps + [
-            "//vendor/qcom/opensource/synx-kernel:synx_headers",
-            "//vendor/qcom/opensource/mm-drivers:mm_drivers_headers",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/synx-kernel:synx_headers",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/mm-drivers:mm_drivers_headers",
         ],
         kernel_build = kernel_build,
     )

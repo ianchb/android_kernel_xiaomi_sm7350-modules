@@ -2,13 +2,13 @@ load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 
 ddk_module(
     name = "lahaina_perf_fts_v521",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = glob(["**/*.c", "**/*.h"], exclude = ["fts_lib/ftsTime.c"]),
     deps = [
-        "//soc-repo:all_headers",
-        "//vendor/qcom/opensource/display-drivers:lahaina_perf_msm_drm",
-        "//vendor/qcom/opensource/display-drivers:linux_includes",
-        "//vendor/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
+        "//vendor/xiaomi/sm7350:all_headers",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/display-drivers:lahaina_perf_msm_drm",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/display-drivers:linux_includes",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
     ],
     out = "fts_touch_spi.ko",
 )

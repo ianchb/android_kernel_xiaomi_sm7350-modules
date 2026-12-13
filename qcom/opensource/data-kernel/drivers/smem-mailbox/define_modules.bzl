@@ -1,16 +1,16 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 
 def define_modules(target, variant):
     kernel_build_variant = "{}_{}".format(target, variant)
 
     deps = select({
-        "//build/kernel/kleaf:socrepo_true": ["//soc-repo:all_headers", "//soc-repo:{}/drivers/soc/qcom/smem".format(kernel_build_variant)],
-        "//build/kernel/kleaf:socrepo_false": ["//msm-kernel:all_headers"],
+        "//vendor/xiaomi/sm7350:socrepo_true": ["//vendor/xiaomi/sm7350:all_headers", "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/smem".format(kernel_build_variant)],
+        "//vendor/xiaomi/sm7350:socrepo_false": ["//msm-kernel:all_headers"],
     })
     kernel_build = select({
-        "//build/kernel/kleaf:socrepo_true": "//soc-repo:{}_base_kernel".format(kernel_build_variant),
-        "//build/kernel/kleaf:socrepo_false": "//msm-kernel:{}".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350:socrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350:socrepo_false": "//msm-kernel:{}".format(kernel_build_variant),
     })
 
     ddk_module(

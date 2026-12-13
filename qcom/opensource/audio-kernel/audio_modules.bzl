@@ -281,7 +281,7 @@ audio_modules.register(
     path = ASOC_CODECS_PATH,
     config_option = "CONFIG_SND_SOC_MSM_HDMI_CODEC_RX",
     srcs = ["msm_hdmi_codec_rx.c"],
-    deps = ["//vendor/qcom/opensource/mm-drivers/msm_ext_display:%b_msm_ext_display"]
+    deps = ["//vendor/xiaomi/sm7350-modules/qcom/opensource/mm-drivers/msm_ext_display:%b_msm_ext_display"]
 )
 audio_modules.register(
     name = "lpass_bt_swr_dlkm",

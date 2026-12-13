@@ -1,6 +1,6 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 
-package(default_visibility = ["//soc-repo:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
+package(default_visibility = ["//vendor/xiaomi/sm7350:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
 
 filegroup(
     name = "headers",
@@ -15,7 +15,7 @@ _GOODIX_DEFINES = [
 
 ddk_module(
     name = "lahaina_perf_goodix_core",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = [
         "goodix_brl_fwupdate.c",
         "goodix_brl_hw.c",
@@ -28,11 +28,11 @@ ddk_module(
     ],
     local_defines = _GOODIX_DEFINES,
     deps = [
-        "//soc-repo:all_headers",
-        "//soc-repo:lahaina_perf/drivers/soc/qcom/panel_event_notifier",
-        "//vendor/qcom/opensource/hwid:lahaina_perf_hwid",
-        "//vendor/qcom/opensource/touch-drivers:renoir_panel_headers",
-        "//vendor/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
+        "//vendor/xiaomi/sm7350:all_headers",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/soc/qcom/panel_event_notifier",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/hwid:lahaina_perf_hwid",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/touch-drivers:renoir_panel_headers",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
     ],
     out = "goodix_core.ko",
 )
@@ -40,12 +40,12 @@ ddk_module(
 [
     ddk_module(
         name = "lahaina_perf_goodix_ts_" + component,
-        kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+        kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
         srcs = ["goodix_ts_" + component + ".c", ":headers"],
         local_defines = _GOODIX_DEFINES,
         deps = [
             ":lahaina_perf_goodix_core",
-            "//vendor/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
         ],
         out = "goodix_ts_" + component + ".ko",
     )

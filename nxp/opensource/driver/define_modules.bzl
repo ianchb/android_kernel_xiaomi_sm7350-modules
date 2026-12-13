@@ -1,34 +1,34 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 
 def define_modules(target, variant):
     tv = "{}_{}".format(target, variant)
     copts = []
     deps = []
     deps = select({
-        "//build/qcom_build_extensions:qtisocrepo_true": [
-            "//soc-repo:all_headers",
-            "//soc-repo:{}/drivers/pinctrl/qcom/pinctrl-msm".format(tv),
-            "//soc-repo:{}/kernel/trace/qcom_ipc_logging".format(tv),
+        "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_true": [
+            "//vendor/xiaomi/sm7350:all_headers",
+            "//vendor/xiaomi/sm7350:{}/drivers/pinctrl/qcom/pinctrl-msm".format(tv),
+            "//vendor/xiaomi/sm7350:{}/kernel/trace/qcom_ipc_logging".format(tv),
         ],
-        "//build/qcom_build_extensions:qtisocrepo_false": [
+        "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_false": [
             "//msm-kernel:all_headers",
         ],
     })
     kernel_build = select({
-        "//build/qcom_build_extensions:qtisocrepo_true": "//soc-repo:{}_base_kernel".format(tv),
-        "//build/qcom_build_extensions:qtisocrepo_false": "//msm-kernel:{}".format(tv),
+        "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(tv),
+        "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_false": "//msm-kernel:{}".format(tv),
     })
     if target == "sun":
         deps += select({
-            "//build/qcom_build_extensions:qtisocrepo_true": ["//soc-repo:{}/drivers/misc/qseecom_proxy".format(tv)],
-            "//build/qcom_build_extensions:qtisocrepo_false": [],
+            "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_true": ["//vendor/xiaomi/sm7350:{}/drivers/misc/qseecom_proxy".format(tv)],
+            "//vendor/xiaomi/sm7350/qcom_build_extensions:qtisocrepo_false": [],
         })
     if target == "sun":
         copts.append("-DNFC_SECURE_PERIPHERAL_ENABLED")
         deps += [
-            "//vendor/qcom/opensource/securemsm-kernel:smcinvoke_kernel_headers",
-            "//vendor/qcom/opensource/securemsm-kernel:{}_smcinvoke_dlkm".format(tv),
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/securemsm-kernel:smcinvoke_kernel_headers",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/securemsm-kernel:{}_smcinvoke_dlkm".format(tv),
         ]
 
     if target == "bengal":
@@ -44,8 +44,8 @@ def define_modules(target, variant):
         copts.append("-DCONFIG_NFC_BOB1")
         copts.append("-DNFC_SECURE_PERIPHERAL_ENABLED")
         deps += [
-            "//vendor/qcom/opensource/securemsm-kernel:smcinvoke_kernel_headers",
-            "//vendor/qcom/opensource/securemsm-kernel:{}_smcinvoke_dlkm".format(tv),
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/securemsm-kernel:smcinvoke_kernel_headers",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/securemsm-kernel:{}_smcinvoke_dlkm".format(tv),
         ]
 
     if target == "chora":

@@ -7,26 +7,26 @@ filegroup(
 
 ddk_module(
     name = "lahaina_perf_s3908p_spi",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = ["synaptics_tcm_spi.c", ":headers"],
     deps = [
-        "//soc-repo:all_headers",
-        "//vendor/qcom/opensource/display-drivers:linux_includes",
-        "//vendor/qcom/opensource/touch-drivers/xiaomi:touch_headers",
+        "//vendor/xiaomi/sm7350:all_headers",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/display-drivers:linux_includes",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/touch-drivers/xiaomi:touch_headers",
     ],
     out = "synaptics_tcm_spi.ko",
 )
 
 ddk_module(
     name = "lahaina_perf_s3908p_core",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = ["synaptics_tcm_core.c", "synaptics_tcm_touch.c", ":headers"],
     deps = [
         ":lahaina_perf_s3908p_spi",
-        "//soc-repo:all_headers",
-        "//vendor/qcom/opensource/display-drivers:linux_includes",
-        "//vendor/qcom/opensource/display-drivers:lahaina_perf_msm_drm",
-        "//vendor/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
+        "//vendor/xiaomi/sm7350:all_headers",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/display-drivers:linux_includes",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/display-drivers:lahaina_perf_msm_drm",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",
     ],
     out = "synaptics_tcm_core_module.ko",
 )
@@ -34,14 +34,14 @@ ddk_module(
 [
     ddk_module(
         name = "lahaina_perf_s3908p_" + component,
-        kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+        kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
         srcs = ["synaptics_tcm_" + component + ".c", ":headers"],
         deps = [
             ":lahaina_perf_s3908p_core",
-            "//vendor/qcom/opensource/display-drivers:linux_includes",
-            "//vendor/qcom/opensource/hwid:lahaina_perf_hwid",
-            "//vendor/qcom/opensource/hwid:hwid_headers",
-            "//vendor/qcom/opensource/touch-drivers/xiaomi:touch_headers",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/display-drivers:linux_includes",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/hwid:lahaina_perf_hwid",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/hwid:hwid_headers",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/touch-drivers/xiaomi:touch_headers",
         ],
         out = "synaptics_tcm_" + component + ".ko",
     )

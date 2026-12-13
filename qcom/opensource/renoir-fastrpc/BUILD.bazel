@@ -1,10 +1,10 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 
-package(default_visibility = ["//soc-repo:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
+package(default_visibility = ["//vendor/xiaomi/sm7350:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
 
 ddk_module(
     name = "lahaina_perf_renoir_fastrpc",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = glob(["*.c", "*.h", "include/**/*.h"]),
     includes = ["include"],
     copts = ["-ferror-limit=0"],
@@ -15,15 +15,15 @@ ddk_module(
         "CONFIG_QCOM_SCM_MODULE=1",
     ],
     deps = [
-        "//soc-repo:all_headers",
-        "//soc-repo:lahaina_perf/drivers/soc/qcom/minidump",
-        "//soc-repo:lahaina_perf/drivers/firmware/qcom/qcom-scm",
-        "//soc-repo:lahaina_perf/drivers/soc/qcom/mem_buf/mem_buf_dev",
-        "//soc-repo:lahaina_perf/drivers/soc/qcom/pdr_interface",
-        "//soc-repo:lahaina_perf/drivers/remoteproc/rproc_qcom_common",
-        "//soc-repo:lahaina_perf/drivers/soc/qcom/qcom_ramdump",
-        "//soc-repo:lahaina_perf/kernel/trace/qcom_ipc_logging",
-        "//vendor/qcom/opensource/securemsm-kernel:lahaina_perf_qseecom_dlkm",
+        "//vendor/xiaomi/sm7350:all_headers",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/soc/qcom/minidump",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/firmware/qcom/qcom-scm",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/soc/qcom/mem_buf/mem_buf_dev",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/soc/qcom/pdr_interface",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/remoteproc/rproc_qcom_common",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/soc/qcom/qcom_ramdump",
+        "//vendor/xiaomi/sm7350:lahaina_perf/kernel/trace/qcom_ipc_logging",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/securemsm-kernel:lahaina_perf_qseecom_dlkm",
     ],
     out = "frpc-adsprpc.ko",
 )

@@ -1,5 +1,5 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 load(":target_variants.bzl", "get_all_variants")
 load(":project_defconfig.bzl", "get_project_defconfig")
 
@@ -9,23 +9,23 @@ def _define_module(target, variant):
     base_deps = []
     deps = []
     base_deps = select({
-        "//build/kernel/kleaf:socrepo_true": [
+        "//vendor/xiaomi/sm7350:socrepo_true": [
             ":camera_headers",
             ":camera_banner",
-            "//soc-repo:all_headers",
-            "//soc-repo:{}/drivers/firmware/qcom/qcom-scm".format(tv),
-            "//soc-repo:{}/drivers/iommu/qcom_iommu_util".format(tv),
-            "//soc-repo:{}/drivers/soc/qcom/mem_buf/mem_buf_dev".format(tv),
-            "//soc-repo:{}/drivers/soc/qcom/crm-v2".format(tv),
-            "//soc-repo:{}/drivers/clk/qcom/clk-qcom".format(tv),
-            "//soc-repo:{}/drivers/soc/qcom/qcom_rpmh".format(tv),
-            "//soc-repo:{}/drivers/soc/qcom/socinfo".format(tv),
-            "//soc-repo:{}/drivers/soc/qcom/llcc-qcom".format(tv),
-            "//soc-repo:{}/drivers/soc/qcom/mdt_loader".format(tv),
-            "//soc-repo:{}/drivers/leds/flash/leds-qcom-flash".format(tv),
-	    "//soc-repo:{}/drivers/video/backlight/qcom-spmi-wled".format(tv),
+            "//vendor/xiaomi/sm7350:all_headers",
+            "//vendor/xiaomi/sm7350:{}/drivers/firmware/qcom/qcom-scm".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/iommu/qcom_iommu_util".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/mem_buf/mem_buf_dev".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/crm-v2".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/clk/qcom/clk-qcom".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/qcom_rpmh".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/socinfo".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/llcc-qcom".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/mdt_loader".format(tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/leds/flash/leds-qcom-flash".format(tv),
+	    "//vendor/xiaomi/sm7350:{}/drivers/video/backlight/qcom-spmi-wled".format(tv),
         ],
-        "//build/kernel/kleaf:socrepo_false": [
+        "//vendor/xiaomi/sm7350:socrepo_false": [
             ":camera_headers",
             ":camera_banner",
             "//msm-kernel:all_headers",
@@ -34,16 +34,16 @@ def _define_module(target, variant):
 
     if target == "lahaina":
         sun_deps += select({
-            "//build/kernel/kleaf:socrepo_true": [
-                "//soc-repo:{}/drivers/soc/qcom/qcom_va_minidump".format(tv),
-                "//soc-repo:{}/drivers/leds/leds-qti-flash".format(tv),
+            "//vendor/xiaomi/sm7350:socrepo_true": [
+                "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/qcom_va_minidump".format(tv),
+                "//vendor/xiaomi/sm7350:{}/drivers/leds/leds-qti-flash".format(tv),
             ],
-            "//build/kernel/kleaf:socrepo_false": [],
+            "//vendor/xiaomi/sm7350:socrepo_false": [],
         })
 
     kernel_build = select({
-        "//build/kernel/kleaf:socrepo_true": "//soc-repo:{}_base_kernel".format(tv),
-        "//build/kernel/kleaf:socrepo_false": "//msm-kernel:{}".format(tv),
+        "//vendor/xiaomi/sm7350:socrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(tv),
+        "//vendor/xiaomi/sm7350:socrepo_false": "//msm-kernel:{}".format(tv),
     })
 
     # Generate the defconfig file dynamically
@@ -60,12 +60,12 @@ def _define_module(target, variant):
     )
     xiaomi_hwid = target == "lahaina" and variant in ["perf", "consolidate"]
     if xiaomi_hwid:
-        deps += ["//vendor/qcom/opensource/hwid:{}_hwid".format(tv)]
+        deps += ["//vendor/xiaomi/sm7350-modules/qcom/opensource/hwid:{}_hwid".format(tv)]
         deps += select({
-            "//build/kernel/kleaf:socrepo_true": [
-                "//soc-repo:{}/drivers/dma-buf/heaps/qcom_dma_heaps".format(tv),
+            "//vendor/xiaomi/sm7350:socrepo_true": [
+                "//vendor/xiaomi/sm7350:{}/drivers/dma-buf/heaps/qcom_dma_heaps".format(tv),
             ],
-            "//build/kernel/kleaf:socrepo_false": [],
+            "//vendor/xiaomi/sm7350:socrepo_false": [],
         })
     ddk_module(
         name = "{}_camera".format(tv),
@@ -306,21 +306,21 @@ def _define_module(target, variant):
         "-D__NO_FORTIFY","-fstrict-flex-arrays=0",
         "-include", "$(location :camera_banner)"],
         local_defines = select({
-            "//build/kernel/kleaf:socrepo_true": ["CONFIG_TARGET_SYNX_ENABLE"],
-            "//build/kernel/kleaf:socrepo_false": [],
+            "//vendor/xiaomi/sm7350:socrepo_true": ["CONFIG_TARGET_SYNX_ENABLE"],
+            "//vendor/xiaomi/sm7350:socrepo_false": [],
         }) + select({
             ":haydn": ["TARGET_PRODUCT_HAYDN=1"],
             "//conditions:default": [],
         }) + (["CONFIG_XIAOMI_CAMERA_HWID"] if xiaomi_hwid else []) + select({
-            "//build/kernel/kleaf:socrepo_true": ["CONFIG_SHIMA_CAMERA_SECURE_CMA"] if xiaomi_hwid else [],
-            "//build/kernel/kleaf:socrepo_false": [],
+            "//vendor/xiaomi/sm7350:socrepo_true": ["CONFIG_SHIMA_CAMERA_SECURE_CMA"] if xiaomi_hwid else [],
+            "//vendor/xiaomi/sm7350:socrepo_false": [],
         }),
         deps = base_deps + sun_deps + deps + select({
-            "//build/kernel/kleaf:socrepo_true": [
-                "//vendor/qcom/opensource/synx-kernel:synx_headers",
-                "//vendor/qcom/opensource/synx-kernel:{}_modules".format(tv),
+            "//vendor/xiaomi/sm7350:socrepo_true": [
+                "//vendor/xiaomi/sm7350-modules/qcom/opensource/synx-kernel:synx_headers",
+                "//vendor/xiaomi/sm7350-modules/qcom/opensource/synx-kernel:{}_modules".format(tv),
             ],
-            "//build/kernel/kleaf:socrepo_false": [],
+            "//vendor/xiaomi/sm7350:socrepo_false": [],
         }),
         kconfig = "Kconfig",
         defconfig = "{}_defconfig_generated".format(tv),

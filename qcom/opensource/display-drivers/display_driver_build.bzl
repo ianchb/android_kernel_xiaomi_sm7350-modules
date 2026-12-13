@@ -1,5 +1,5 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 
 def _register_module_to_map(module_map, name, path, config_option, srcs, config_srcs, deps, config_deps):
     processed_config_srcs = {}
@@ -78,40 +78,40 @@ def display_module_entry(hdrs = []):
 def define_target_variant_modules(target, variant, registry, modules, config_options = []):
     kernel_build_tv = "{}_{}".format(target, variant)
     deps = select({
-            "//build/kernel/kleaf:socrepo_true": [
-            "//soc-repo:all_headers",
-            "//soc-repo:{}/drivers/gpu/drm/display/drm_display_helper".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/firmware/qcom/qcom-scm".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/pinctrl/qcom/pinctrl-msm".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/clk/qcom/clk-qcom".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/iommu/qcom_iommu_util".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/soc/qcom/crm-v2".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/soc/qcom/qcom_rpmh".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/soc/qcom/llcc-qcom".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/soc/qcom/altmode-glink".format(kernel_build_tv),
-            "//soc-repo:{}/kernel/trace/qcom_ipc_logging".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/virt/gunyah/gh_irq_lend".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/virt/gunyah/gh_rm_drv".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/virt/gunyah/gh_mem_notifier".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/virt/gunyah/gh_msgq".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/usb/dwc3/dwc3-msm".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/soc/qcom/wcd_usbss_i2c".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/soc/qcom/fsa4480_i2c".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/soc/qcom/panel_event_notifier".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/spmi/spmi-pmic-arb".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/soc/qcom/mem_buf/mem_buf_dev".format(kernel_build_tv),
-            "//soc-repo:{}/drivers/iommu/msm_dma_iommu_mapping".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:socrepo_true": [
+            "//vendor/xiaomi/sm7350:all_headers",
+            "//vendor/xiaomi/sm7350:{}/drivers/gpu/drm/display/drm_display_helper".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/firmware/qcom/qcom-scm".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/pinctrl/qcom/pinctrl-msm".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/clk/qcom/clk-qcom".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/iommu/qcom_iommu_util".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/crm-v2".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/qcom_rpmh".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/llcc-qcom".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/altmode-glink".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/kernel/trace/qcom_ipc_logging".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/virt/gunyah/gh_irq_lend".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/virt/gunyah/gh_rm_drv".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/virt/gunyah/gh_mem_notifier".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/virt/gunyah/gh_msgq".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/usb/dwc3/dwc3-msm".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/wcd_usbss_i2c".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/fsa4480_i2c".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/panel_event_notifier".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/spmi/spmi-pmic-arb".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/mem_buf/mem_buf_dev".format(kernel_build_tv),
+            "//vendor/xiaomi/sm7350:{}/drivers/iommu/msm_dma_iommu_mapping".format(kernel_build_tv),
         ],
-        "//build/kernel/kleaf:socrepo_false": ["//msm-kernel:all_headers"],
+        "//vendor/xiaomi/sm7350:socrepo_false": ["//msm-kernel:all_headers"],
         })
     deps += select({
-       "//build/kernel/kleaf:socrepo_true": ["//soc-repo:{}/drivers/soc/qcom/qcom_va_minidump".format(kernel_build_tv)],
-       "//build/kernel/kleaf:socrepo_false": [],
+       "//vendor/xiaomi/sm7350:socrepo_true": ["//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/qcom_va_minidump".format(kernel_build_tv)],
+       "//vendor/xiaomi/sm7350:socrepo_false": [],
     })
 
     kernel_build = select({
-        "//build/kernel/kleaf:socrepo_true": "//soc-repo:{}_base_kernel".format(kernel_build_tv),
-        "//build/kernel/kleaf:socrepo_false": "//msm-kernel:{}".format(kernel_build_tv),
+        "//vendor/xiaomi/sm7350:socrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(kernel_build_tv),
+        "//vendor/xiaomi/sm7350:socrepo_false": "//msm-kernel:{}".format(kernel_build_tv),
     })
     modules = [registry.get(module_name) for module_name in modules]
     options = _get_kernel_build_options(modules, config_options)

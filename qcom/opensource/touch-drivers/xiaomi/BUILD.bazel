@@ -10,7 +10,7 @@ ddk_headers(
 
 ddk_module(
     name = "lahaina_perf_xiaomi_touch",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = ["xiaomi_touch.c"],
     hdrs = [":touch_headers"],
     out = "xiaomi_touch.ko",

@@ -3,7 +3,7 @@ load(
     "ddk_module",
     "kernel_module_group",
 )
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 
 def _register_module_to_map(module_map, name, path, config_option, srcs, config_srcs, deps, config_deps):
     processed_config_srcs = {}
@@ -82,8 +82,8 @@ def define_target_variant_modules(target, variant, registry, modules, config_opt
     kernel_build = "{}_{}".format(target, variant)
 
     kernel_build_label = select({
-        "//build/kernel/kleaf:socrepo_true": "//soc-repo:{}_{}_base_kernel".format(target, variant),
-        "//build/kernel/kleaf:socrepo_false": "//msm-kernel:{}_{}".format(target, variant),
+        "//vendor/xiaomi/sm7350:socrepo_true": "//vendor/xiaomi/sm7350:{}_{}_base_kernel".format(target, variant),
+        "//vendor/xiaomi/sm7350:socrepo_false": "//msm-kernel:{}_{}".format(target, variant),
     })
 
     modules = [registry.get(module_name) for module_name in modules]
@@ -92,16 +92,16 @@ def define_target_variant_modules(target, variant, registry, modules, config_opt
     formatter = lambda s: s.replace("%b", kernel_build).replace("%t", target)
 
     headers = select({
-         "//build/kernel/kleaf:socrepo_true": [
-            "//soc-repo:all_headers",
-            "//soc-repo:{}_{}/drivers/firmware/qcom/qcom-scm".format(target, variant),
-            "//soc-repo:{}_{}/drivers/soc/qcom/mdt_loader".format(target, variant),
-            "//soc-repo:{}_{}/drivers/soc/qcom/llcc-qcom".format(target, variant),
-            "//soc-repo:{}_{}/drivers/soc/qcom/mem_buf/mem_buf_dev".format(target, variant),
-            "//soc-repo:{}_{}/drivers/virt/gunyah/gh_rm_drv".format(target, variant),
-            "//soc-repo:{}_{}/drivers/virt/gunyah/gh_msgq".format(target, variant),
+         "//vendor/xiaomi/sm7350:socrepo_true": [
+            "//vendor/xiaomi/sm7350:all_headers",
+            "//vendor/xiaomi/sm7350:{}_{}/drivers/firmware/qcom/qcom-scm".format(target, variant),
+            "//vendor/xiaomi/sm7350:{}_{}/drivers/soc/qcom/mdt_loader".format(target, variant),
+            "//vendor/xiaomi/sm7350:{}_{}/drivers/soc/qcom/llcc-qcom".format(target, variant),
+            "//vendor/xiaomi/sm7350:{}_{}/drivers/soc/qcom/mem_buf/mem_buf_dev".format(target, variant),
+            "//vendor/xiaomi/sm7350:{}_{}/drivers/virt/gunyah/gh_rm_drv".format(target, variant),
+            "//vendor/xiaomi/sm7350:{}_{}/drivers/virt/gunyah/gh_msgq".format(target, variant),
             ],
-         "//build/kernel/kleaf:socrepo_false":["//msm-kernel:all_headers"],
+         "//vendor/xiaomi/sm7350:socrepo_false":["//msm-kernel:all_headers"],
     })
 
     all_module_rules = []

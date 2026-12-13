@@ -8,7 +8,7 @@ load(
     "securemsm_modules",
     "securemsm_modules_by_config",
 )
-load("//build/bazel_common_rules/dist:dist.bzl", "copy_to_dist_dir")
+load("//vendor/xiaomi/sm7350:kleaf-scripts/dist.bzl", "copy_to_dist_dir")
 
 def _replace_formatting_codes(target, variant, s):
     kernel_build = "{}_{}".format(target, variant)
@@ -70,47 +70,50 @@ def define_target_variant_modules(target, variant, modules, extra_options = [], 
     tv = "{}_{}".format(target, variant)
 
     deps = select({
-        "//build/kernel/kleaf:socrepo_true": [
-            "//soc-repo:all_headers",
-            "//soc-repo:{}/drivers/soc/qcom/mem_buf/mem_buf".format(kernel_build_variant),
-            "//soc-repo:{}/drivers/soc/qcom/mem_buf/mem_buf_dev".format(kernel_build_variant),
-            "//soc-repo:{}/drivers/firmware/qcom/qcom-scm".format(kernel_build_variant),
-            "//soc-repo:{}/drivers/firmware/qcom/si_core/si_core_module".format(kernel_build_variant),
-            "//soc-repo:{}/drivers/iommu/qcom_iommu_util".format(kernel_build_variant),
-            "//soc-repo:{}/drivers/virt/gunyah/gh_msgq".format(kernel_build_variant),
-            "//soc-repo:{}/drivers/dma-buf/heaps/qcom_dma_heaps".format(kernel_build_variant),
+        "//vendor/xiaomi/sm7350:socrepo_true": [
+            "//vendor/xiaomi/sm7350:all_headers",
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/mem_buf/mem_buf".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/mem_buf/mem_buf_dev".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350:{}/drivers/firmware/qcom/qcom-scm".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350:{}/drivers/firmware/qcom/si_core/si_core_module".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350:{}/drivers/iommu/qcom_iommu_util".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350:{}/drivers/virt/gunyah/gh_msgq".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350:{}/drivers/dma-buf/heaps/qcom_dma_heaps".format(kernel_build_variant),
         ],
-        "//build/kernel/kleaf:socrepo_false": ["//msm-kernel:all_headers"],
+        "//vendor/xiaomi/sm7350:socrepo_false": ["//msm-kernel:all_headers"],
     })
     kernel_build = select({
-        "//build/kernel/kleaf:socrepo_true": "//soc-repo:{}_base_kernel".format(tv),
-        "//build/kernel/kleaf:socrepo_false": "//msm-kernel:{}".format(tv),
+        "//vendor/xiaomi/sm7350:socrepo_true": "//vendor/xiaomi/sm7350:{}_base_kernel".format(tv),
+        "//vendor/xiaomi/sm7350:socrepo_false": "//msm-kernel:{}".format(tv),
     })
     if not vm_target or target == "alor-le" or target == "bengal-le":
         deps += select({
-            "//build/kernel/kleaf:socrepo_true": [
-                "//soc-repo:{}/drivers/soc/qcom/sps/sps_drv".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350:socrepo_true": [
+                "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/sps/sps_drv".format(kernel_build_variant),
             ],
-            "//build/kernel/kleaf:socrepo_false": [],
+            "//vendor/xiaomi/sm7350:socrepo_false": [],
         })
     qseecom_proxy_targets = ["sun", "canoe", "vienna", "qcs610", "monaco", "alor-le", "malabar", "seraph", "vienna-le", "bengal", "shikra", "lahaina", "bengal-le", "waipio", "autogvm"]
     if target in qseecom_proxy_targets:
         deps += select({
-            "//build/kernel/kleaf:socrepo_true": [
-                "//soc-repo:{}/drivers/misc/qseecom_proxy".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350:socrepo_true": [
+                "//vendor/xiaomi/sm7350:{}/drivers/misc/qseecom_proxy".format(kernel_build_variant),
             ],
-            "//build/kernel/kleaf:socrepo_false": [],
+            "//vendor/xiaomi/sm7350:socrepo_false": [],
         })
 
     if target == "autogvm":
         deps += select({
-            "//build/kernel/kleaf:socrepo_true": [
-                "//soc-repo:{}/drivers/soc/qcom/hab/msm_hab".format(kernel_build_variant),
+            "//vendor/xiaomi/sm7350:socrepo_true": [
+                "//vendor/xiaomi/sm7350:{}/drivers/soc/qcom/hab/msm_hab".format(kernel_build_variant),
             ],
-            "//build/kernel/kleaf:socrepo_false": [],
+            "//vendor/xiaomi/sm7350:socrepo_false": [],
         })
 
-    target_local_defines = ["SMCINVOKE_TRACE_INCLUDE_PATH=../../../{}/smcinvoke/compat".format(native.package_name())]
+    target_local_defines = [
+        "SMCINVOKE_TRACE_INCLUDE_PATH=../../../{}/smcinvoke/compat".format(native.package_name()),
+        "SMCI_TRACE_INCLUDE_PATH=../../../{}/smcinvoke/si_core_xts".format(native.package_name()),
+    ]
 
     for config in extra_options:
         target_local_defines.append(config)

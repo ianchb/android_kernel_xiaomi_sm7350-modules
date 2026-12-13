@@ -1,20 +1,20 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 
-package(default_visibility = ["//soc-repo:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
+package(default_visibility = ["//vendor/xiaomi/sm7350:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
 
 ddk_module(
     name = "lahaina_perf_legacy_vidc",
-    kernel_build = "//soc-repo:lahaina_perf_base_kernel",
+    kernel_build = "//vendor/xiaomi/sm7350:lahaina_perf_base_kernel",
     srcs = glob(["msm/vidc/*.c", "msm/vidc/*.h", "include/**/*.h"]),
     includes = ["msm/vidc", "include", "include/uapi"],
     deps = [
-        "//soc-repo:all_headers",
-        "//soc-repo:lahaina_perf/drivers/dma-buf/heaps/qcom_dma_heaps",
-        "//soc-repo:lahaina_perf/drivers/firmware/qcom/qcom-scm",
-        "//soc-repo:lahaina_perf/drivers/soc/qcom/llcc-qcom",
-        "//soc-repo:lahaina_perf/drivers/soc/qcom/mdt_loader",
-        "//soc-repo:lahaina_perf/drivers/soc/qcom/mem_buf/mem_buf_dev",
-        "//soc-repo:lahaina_perf/drivers/soc/qcom/smem",
+        "//vendor/xiaomi/sm7350:all_headers",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/dma-buf/heaps/qcom_dma_heaps",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/firmware/qcom/qcom-scm",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/soc/qcom/llcc-qcom",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/soc/qcom/mdt_loader",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/soc/qcom/mem_buf/mem_buf_dev",
+        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/soc/qcom/smem",
     ],
     local_defines = ["CONFIG_MSM_VIDC_V4L2", "CONFIG_QCOM_MDT_LOADER_MODULE", "CONFIG_QCOM_LLCC_MODULE", "CONFIG_QCOM_SMEM_MODULE", "CONFIG_QCOM_MEM_BUF_DEV_MODULE"],
     out = "msm-vidc.ko",

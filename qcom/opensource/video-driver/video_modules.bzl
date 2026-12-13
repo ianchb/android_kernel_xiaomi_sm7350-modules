@@ -71,9 +71,9 @@ module_entry(
         ],
     },
     deps = [
-            "//vendor/qcom/opensource/mm-drivers:mm_drivers_headers",
-            "//vendor/qcom/opensource/synx-kernel:synx_headers",
-            "//vendor/qcom/opensource/mmrm-driver:%b_mmrm_driver",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/mm-drivers:mm_drivers_headers",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/synx-kernel:synx_headers",
+            "//vendor/xiaomi/sm7350-modules/qcom/opensource/mmrm-driver:%b_mmrm_driver",
         ],
 )
 
@@ -145,6 +145,6 @@ module_entry(
         ],
     },
     deps = [
-        "//vendor/qcom/opensource/mmrm-driver:%b_mmrm_driver",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/mmrm-driver:%b_mmrm_driver",
     ],
 )
