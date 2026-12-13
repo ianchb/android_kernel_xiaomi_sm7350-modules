@@ -9,6 +9,7 @@
 
 #include <linux/of_device.h>
 #include <linux/types.h>
+#include <linux/workqueue.h>
 #include <linux/bitops.h>
 #include <linux/errno.h>
 #include <linux/backlight.h>
@@ -293,6 +294,13 @@ struct dsi_panel {
 	bool fod_hbm_enabled;
 	bool fod_hbm_requested;
 	bool fod_ui;
+	bool hbm_enabled;
+	bool hdr_hbm_active;
+	bool hbm_thermal_limited;
+	struct delayed_work hdr_hbm_work;
+	unsigned long hdr_hbm_expires;
+	unsigned long hdr_hbm_deadline;
+	unsigned long hdr_hbm_cooldown;
 	int local_hbm_on_1000nit_51_index;
 };
 

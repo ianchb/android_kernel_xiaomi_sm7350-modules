@@ -634,6 +634,137 @@ error:
 	return rc;
 }
 
+/* panel_lock serializes HBM commands with backlight, FOD and power changes. */
+static int dsi_panel_set_hbm_locked(struct dsi_panel *panel, bool enable)
+{
+	enum dsi_cmd_set_type type = enable ? DSI_CMD_SET_MI_HBM_ON :
+		DSI_CMD_SET_MI_HBM_OFF;
+	int rc;
+
+	lockdep_assert_held(&panel->panel_lock);
+	if (panel->hbm_enabled == enable)
+		return 0;
+	if (!panel->cur_mode || !panel->cur_mode->priv_info ||
+	    !panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_MI_HBM_ON].count ||
+	    !panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_MI_HBM_OFF].count)
+		return -EOPNOTSUPP;
+
+	rc = dsi_panel_tx_cmd_set(panel, type);
+	if (!rc) {
+		panel->hbm_enabled = enable;
+		if (!enable) {
+			panel->hdr_hbm_active = false;
+			cancel_delayed_work(&panel->hdr_hbm_work);
+		}
+	}
+	return rc;
+}
+
+static bool dsi_panel_hdr_brightness(struct dsi_panel *panel, u32 level)
+{
+	return !READ_ONCE(panel->hbm_thermal_limited) &&
+		level >= DIV_ROUND_UP(panel->bl_config.bl_max_level * 4, 5);
+}
+
+static int dsi_panel_stop_hbm_locked(struct dsi_panel *panel)
+{
+	int rc = dsi_panel_set_hbm_locked(panel, false);
+
+	if (!rc)
+		rc = dsi_panel_set_backlight(panel, panel->bl_config.real_bl_level);
+	return rc;
+}
+
+static void dsi_panel_hdr_hbm_timeout(struct work_struct *work)
+{
+	struct dsi_panel *panel = container_of(to_delayed_work(work),
+		struct dsi_panel, hdr_hbm_work);
+	unsigned long now = jiffies;
+	int rc = 0;
+
+	mutex_lock(&panel->panel_lock);
+	if (!panel->panel_initialized || !panel->hdr_hbm_active)
+		goto unlock;
+	if (time_before(now, panel->hdr_hbm_expires)) {
+		mod_delayed_work(system_wq, &panel->hdr_hbm_work,
+			panel->hdr_hbm_expires - now);
+		goto unlock;
+	}
+	if (time_after_eq(now, panel->hdr_hbm_deadline))
+		panel->hdr_hbm_cooldown = now + 600 * HZ;
+	rc = dsi_panel_stop_hbm_locked(panel);
+	if (rc)
+		mod_delayed_work(system_wq, &panel->hdr_hbm_work, HZ);
+unlock:
+	mutex_unlock(&panel->panel_lock);
+	if (rc)
+		DSI_ERR("failed to stop HDR HBM: %d\n", rc);
+}
+
+static int dsi_panel_request_hbm(struct dsi_panel *panel, bool enable, bool hdr)
+{
+	unsigned long now = jiffies;
+	unsigned long delay;
+	int rc = 0;
+
+	mutex_lock(&panel->panel_lock);
+	if (!panel->cur_mode || !panel->cur_mode->priv_info ||
+	    !panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_MI_HBM_ON].count ||
+	    !panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_MI_HBM_OFF].count) {
+		rc = -EOPNOTSUPP;
+		goto unlock;
+	}
+	if (!panel->panel_initialized || panel->power_mode != SDE_MODE_DPMS_ON ||
+	    panel->doze_mode_requested != DSI_DOZE_MODE_NOLP ||
+	    panel->fod_hbm_enabled || panel->fod_hbm_requested) {
+		rc = -EBUSY;
+		goto unlock;
+	}
+	if (!enable) {
+		if (!hdr || panel->hdr_hbm_active)
+			rc = dsi_panel_stop_hbm_locked(panel);
+		goto unlock;
+	}
+	if (READ_ONCE(panel->hbm_thermal_limited) ||
+	    !panel->bl_config.real_bl_level ||
+	    (hdr && !dsi_panel_hdr_brightness(panel, panel->bl_config.real_bl_level))) {
+		rc = -EAGAIN;
+		goto unlock;
+	}
+	if (hdr && panel->hdr_hbm_active &&
+	    time_after_eq(now, panel->hdr_hbm_deadline)) {
+		panel->hdr_hbm_cooldown = now + 600 * HZ;
+		rc = dsi_panel_stop_hbm_locked(panel);
+		goto unlock;
+	}
+	if (hdr && panel->hdr_hbm_cooldown &&
+	    time_before(now, panel->hdr_hbm_cooldown)) {
+		rc = -EAGAIN;
+		goto unlock;
+	}
+	/* A periodic HDR request must not take ownership of manual HBM. */
+	if (hdr && panel->hbm_enabled && !panel->hdr_hbm_active)
+		goto unlock;
+	rc = dsi_panel_set_hbm_locked(panel, true);
+	if (rc)
+		goto unlock;
+	if (!hdr) {
+		panel->hdr_hbm_active = false;
+		cancel_delayed_work(&panel->hdr_hbm_work);
+		goto unlock;
+	}
+	if (!panel->hdr_hbm_active) {
+		panel->hdr_hbm_active = true;
+		panel->hdr_hbm_deadline = now + 1800 * HZ;
+	}
+	delay = min(panel->hdr_hbm_deadline - now, 5UL * HZ);
+	panel->hdr_hbm_expires = now + delay;
+	mod_delayed_work(system_wq, &panel->hdr_hbm_work, delay);
+unlock:
+	mutex_unlock(&panel->panel_lock);
+	return rc;
+}
+
 static int dsi_panel_update_doze(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -649,6 +780,12 @@ static int dsi_panel_update_doze(struct dsi_panel *panel)
 		DSI_INFO("[%s] fod hbm enabled, skipping doze set\n",
 			 panel->name);
 		return 0;
+	}
+
+	if (panel->doze_mode_requested != DSI_DOZE_MODE_NOLP) {
+		rc = dsi_panel_set_hbm_locked(panel, false);
+		if (rc)
+			return rc;
 	}
 
 	switch (panel->doze_mode_requested) {
@@ -779,6 +916,11 @@ static int dsi_panel_set_fod_hbm(struct dsi_panel *panel, bool status)
 	if (status == panel->fod_hbm_enabled)
 		return 0;
 
+	if (status) {
+		rc = dsi_panel_set_hbm_locked(panel, false);
+		if (rc)
+			return rc;
+	}
 	panel->fod_hbm_enabled = status;
 
 	if (status) {
@@ -841,7 +983,7 @@ int dsi_panel_apply_requested_fod_hbm(struct dsi_panel *panel)
 		goto done;
 	}
 
-	dsi_panel_set_fod_hbm(panel, panel->fod_hbm_requested);
+	rc = dsi_panel_set_fod_hbm(panel, panel->fod_hbm_requested);
 
 done:
 	mutex_unlock(&panel->panel_lock);
@@ -856,6 +998,16 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 
 	if (panel->host_config.ext_bridge_mode)
 		return 0;
+
+	if (panel->hbm_enabled) {
+		if (panel->hdr_hbm_active && dsi_panel_hdr_brightness(panel, bl_lvl)) {
+			bl->real_bl_level = bl_lvl;
+			return 0;
+		}
+		rc = dsi_panel_set_hbm_locked(panel, false);
+		if (rc)
+			return rc;
+	}
 
 	DSI_DEBUG("backlight type:%d lvl:%d\n", bl->type, bl_lvl);
 	switch (bl->type) {
@@ -2133,6 +2285,8 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"mi,mdss-dsi-local-hbm-hlpm-white-1000nit-command",
 	"mi,mdss-dsi-local-hbm-off-to-normal-command",
 	"mi,mdss-dsi-local-hbm-off-to-hlpm-command",
+	"mi,mdss-dsi-hbm-on-command",
+	"mi,mdss-dsi-hbm-off-command",
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -2169,6 +2323,8 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"mi,mdss-dsi-local-hbm-hlpm-white-1000nit-command-state",
 	"mi,mdss-dsi-local-hbm-off-to-normal-command-state",
 	"mi,mdss-dsi-local-hbm-off-to-hlpm-command-state",
+	"mi,mdss-dsi-hbm-on-command-state",
+	"mi,mdss-dsi-hbm-off-command-state",
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -4000,10 +4156,61 @@ static ssize_t sysfs_fod_ui_read(struct device *dev, struct device_attribute *at
 	return snprintf(buf, PAGE_SIZE, "%d\n", status);
 }
 
+static ssize_t hbm_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+
+	if (!display || !display->panel)
+		return -ENODEV;
+	return sysfs_emit(buf, "%u\n", READ_ONCE(display->panel->hbm_enabled));
+}
+
+static ssize_t hdr_hbm_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+
+	if (!display || !display->panel)
+		return -ENODEV;
+	return sysfs_emit(buf, "%u\n", READ_ONCE(display->panel->hdr_hbm_active));
+}
+
+static ssize_t panel_hbm_store(struct device *dev, const char *buf, size_t count, bool hdr)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+	bool enable;
+	int rc;
+
+	if (!display || !display->panel)
+		return -ENODEV;
+	rc = kstrtobool(buf, &enable);
+	if (!rc)
+		rc = dsi_panel_request_hbm(display->panel, enable, hdr);
+	if (rc)
+		return rc;
+	return count;
+}
+
+static ssize_t hbm_store(struct device *dev, struct device_attribute *attr,
+			const char *buf, size_t count)
+{
+	return panel_hbm_store(dev, buf, count, false);
+}
+
+static ssize_t hdr_hbm_store(struct device *dev, struct device_attribute *attr,
+			const char *buf, size_t count)
+{
+	return panel_hbm_store(dev, buf, count, true);
+}
+
+static DEVICE_ATTR_RW(hbm);
+static DEVICE_ATTR_RW(hdr_hbm);
+
 static DEVICE_ATTR(fod_hbm, 0200, NULL, sysfs_fod_hbm_write);
 static DEVICE_ATTR(fod_ui, 0400, sysfs_fod_ui_read, NULL);
 
 static struct attribute *panel_attrs[] = {
+	&dev_attr_hbm.attr,
+	&dev_attr_hdr_hbm.attr,
 	&dev_attr_fod_hbm.attr,
 	&dev_attr_fod_ui.attr,
 	NULL,
@@ -4172,6 +4379,7 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 	panel->mipi_device.dev.of_node = of_node;
 
 	mutex_init(&panel->panel_lock);
+	INIT_DELAYED_WORK(&panel->hdr_hbm_work, dsi_panel_hdr_hbm_timeout);
 	rc = dsi_panel_sysfs_init(panel);
 	if (rc)
 		goto error;
@@ -4187,6 +4395,7 @@ error:
 void dsi_panel_put(struct dsi_panel *panel)
 {
 	dsi_panel_sysfs_deinit(panel);
+	cancel_delayed_work_sync(&panel->hdr_hbm_work);
 	drm_panel_remove(&panel->drm_panel);
 
 	/* free resources allocated for ESD check */
@@ -5377,6 +5586,9 @@ int dsi_panel_disable(struct dsi_panel *panel)
 			rc = 0;
 		}
 	}
+	panel->hbm_enabled = false;
+	panel->hdr_hbm_active = false;
+	cancel_delayed_work(&panel->hdr_hbm_work);
 	panel->panel_initialized = false;
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 	panel->doze_mode_active = DSI_DOZE_MODE_NOLP;
