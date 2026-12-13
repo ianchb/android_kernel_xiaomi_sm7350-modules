@@ -1,5 +1,7 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 
+package(default_visibility = ["//soc-repo:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
+
 filegroup(
     name = "headers",
     srcs = glob(["*.h"]),

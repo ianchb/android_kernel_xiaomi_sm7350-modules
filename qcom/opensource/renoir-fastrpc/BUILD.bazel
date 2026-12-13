@@ -1,5 +1,7 @@
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 
+package(default_visibility = ["//soc-repo:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
+
 ddk_module(
     name = "lahaina_perf_renoir_fastrpc",
     kernel_build = "//soc-repo:lahaina_perf_base_kernel",

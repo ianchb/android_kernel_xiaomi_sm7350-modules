@@ -201,7 +201,7 @@ def define_target_variant_module(target, variant):
         deps = ddk_deps + ext_deps,
         includes = ["include", "."],
         kernel_build = kernel_build,
-        visibility = ["//visibility:private"]
+        visibility = ["//soc-repo:__pkg__"] if tv == "lahaina_perf" else ["//visibility:private"]
     )
 
     copy_to_dist_dir(

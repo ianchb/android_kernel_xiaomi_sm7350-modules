@@ -1,6 +1,8 @@
 load(":define_offload.bzl", "define_offload")
 load("//build/kernel/kleaf:kernel.bzl", "ddk_module")
 
+package(default_visibility = ["//soc-repo:__pkg__", "//vendor/xiaomi/sm7350:__pkg__"])
+
 define_offload("sun", "consolidate")
 define_offload("sun", "perf")
 
