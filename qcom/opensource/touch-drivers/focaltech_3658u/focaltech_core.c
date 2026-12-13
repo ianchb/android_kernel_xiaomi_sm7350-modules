@@ -42,7 +42,7 @@
 #include <linux/times.h>
 #include <linux/time.h>
 #if defined(CONFIG_DRM)
-#include <linux/soc/qcom/panel_event_notifier.h>
+#include <drm/mi_disp_notifier.h>
 #elif defined(CONFIG_FB)
 #include <linux/notifier.h>
 #include <linux/fb.h>
@@ -1513,31 +1513,32 @@ static int check_fps(unsigned long event, void *data)
 }
 
 #if defined(CONFIG_DRM)
-static void fts_panel_event(enum panel_event_notifier_tag tag,
-			    struct panel_event_notification *event, void *data)
+static int fts_panel_event(struct notifier_block *nb, unsigned long event,
+			   void *data)
 {
-	struct fts_ts_data *ts_data = data;
+	struct fts_ts_data *ts_data = container_of(nb, struct fts_ts_data, fb_notif);
+	struct mi_disp_notifier *ev = data;
+	int mode;
 
-	if (!event || tag != PANEL_EVENT_NOTIFICATION_PRIMARY)
-		return;
+	if (!ev || !ev->data || ev->disp_id != MI_DISPLAY_PRIMARY)
+		return NOTIFY_DONE;
 
-	if (event->notif_type == DRM_PANEL_EVENT_FPS_CHANGE) {
-		int fps = event->notif_data.new_fps;
-
-		if (!event->notif_data.early_trigger)
-			check_fps(CHANGE_FPS, &fps);
-		return;
+	if (event == MI_DISP_FPS_CHANGE_EVENT) {
+		check_fps(CHANGE_FPS, ev->data);
+		return NOTIFY_OK;
 	}
 
-	if (event->notif_type == DRM_PANEL_EVENT_UNBLANK &&
-	    !event->notif_data.early_trigger) {
+	mode = *(int *)ev->data;
+	if (event == MI_DISP_DPMS_EVENT && mode == MI_DISP_DPMS_ON) {
 		queue_work(ts_data->ts_workqueue, &ts_data->resume_work);
-	} else if ((event->notif_type == DRM_PANEL_EVENT_BLANK ||
-		    event->notif_type == DRM_PANEL_EVENT_BLANK_LP) &&
-		   event->notif_data.early_trigger) {
+	} else if (event == MI_DISP_DPMS_EARLY_EVENT &&
+		   (mode == MI_DISP_DPMS_POWERDOWN || mode == MI_DISP_DPMS_LP1 ||
+		    mode == MI_DISP_DPMS_LP2)) {
 		cancel_work_sync(&ts_data->resume_work);
 		fts_ts_suspend(ts_data->dev);
 	}
+
+	return NOTIFY_OK;
 }
 #elif defined(CONFIG_FB)
 static int fb_notifier_callback(struct notifier_block *self,
@@ -2257,14 +2258,10 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 #endif
 
 #if defined(CONFIG_DRM)
-	ts_data->panel_notifier = panel_event_notifier_register(
-		PANEL_EVENT_NOTIFICATION_PRIMARY,
-		PANEL_EVENT_NOTIFIER_CLIENT_PRIMARY_TOUCH, NULL,
-		fts_panel_event, ts_data);
-	if (IS_ERR(ts_data->panel_notifier)) {
-		FTS_ERROR("cannot register panel notifier: %ld", PTR_ERR(ts_data->panel_notifier));
-		ts_data->panel_notifier = NULL;
-	}
+	ts_data->fb_notif.notifier_call = fts_panel_event;
+	ret = mi_disp_register_client(&ts_data->fb_notif);
+	if (ret)
+		FTS_ERROR("cannot register display notifier: %d", ret);
 #elif defined(CONFIG_FB)
 	ts_data->fb_notif.notifier_call = fb_notifier_callback;
 	ret = fb_register_client(&ts_data->fb_notif);
@@ -2320,8 +2317,7 @@ err_bus_init:
 static int fts_ts_remove_entry(struct fts_ts_data *ts_data)
 {
 #if defined(CONFIG_DRM)
-	if (ts_data->panel_notifier)
-		panel_event_notifier_unregister(ts_data->panel_notifier);
+	mi_disp_unregister_client(&ts_data->fb_notif);
 #elif defined(CONFIG_FB)
 	if (fb_unregister_client(&ts_data->fb_notif))
 		FTS_ERROR("[FB]Error occurred while unregistering fb_notifier.");
