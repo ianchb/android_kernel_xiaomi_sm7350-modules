@@ -29,7 +29,8 @@ ddk_module(
     local_defines = _GOODIX_DEFINES,
     deps = [
         "//vendor/xiaomi/sm7350:all_headers",
-        "//vendor/xiaomi/sm7350:lahaina_perf/drivers/soc/qcom/panel_event_notifier",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/display-drivers:linux_includes",
+        "//vendor/xiaomi/sm7350-modules/qcom/opensource/display-drivers:lahaina_perf_msm_drm",
         "//vendor/xiaomi/sm7350-modules/qcom/opensource/hwid:lahaina_perf_hwid",
         "//vendor/xiaomi/sm7350-modules/qcom/opensource/touch-drivers:renoir_panel_headers",
         "//vendor/xiaomi/sm7350-modules/qcom/opensource/touch-drivers/xiaomi:lahaina_perf_xiaomi_touch",

@@ -521,7 +521,7 @@ struct goodix_ts_core {
 	int power_status;
 	bool tp_pm_suspend;
 	struct completion pm_resume_completion;
-	void *panel_notifier;
+	struct notifier_block panel_notifier;
 	bool charger_notifier_registered;
 };
 

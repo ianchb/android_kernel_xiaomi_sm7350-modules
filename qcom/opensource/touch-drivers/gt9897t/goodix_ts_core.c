@@ -20,7 +20,7 @@
 #include <linux/seq_file.h>
 #include <linux/uaccess.h>
 #include <linux/hwid.h>
-#include <linux/soc/qcom/panel_event_notifier.h>
+#include <drm/mi_disp_notifier.h>
 
 #if LINUX_VERSION_CODE > KERNEL_VERSION(2, 6, 38)
 #include <linux/input/mt.h>
@@ -2031,6 +2031,7 @@ static int goodix_ts_resume(struct goodix_ts_core *core_data)
 	 */
 	ts_info("try notify resume");
 	goodix_ts_blocking_notify(NOTIFY_RESUME, NULL);
+	queue_work(core_data->event_wq, &core_data->charger_work);
 out:
 	ts_info("Resume end");
 	return 0;
@@ -2051,28 +2052,30 @@ static void goodix_ts_suspend_work(struct work_struct *work)
 }
 
 
-/**
- * goodix_ts_fb_notifier_callback - Framebuffer notifier callback
- * Called by kernel during framebuffer blanck/unblank phrase
- */
-static void goodix_panel_event(enum panel_event_notifier_tag tag,
-			       struct panel_event_notification *event, void *data)
+static int goodix_panel_event(struct notifier_block *nb, unsigned long event,
+			      void *data)
 {
-	struct goodix_ts_core *core = data;
+	struct goodix_ts_core *core =
+		container_of(nb, struct goodix_ts_core, panel_notifier);
+	struct mi_disp_notifier *ev = data;
+	int mode;
 
-	if (!event || tag != PANEL_EVENT_NOTIFICATION_PRIMARY)
-		return;
+	if (!ev || ev->disp_id != MI_DISPLAY_PRIMARY || !ev->data ||
+	    (event != MI_DISP_DPMS_EARLY_EVENT && event != MI_DISP_DPMS_EVENT))
+		return NOTIFY_DONE;
 
-	if ((event->notif_type == DRM_PANEL_EVENT_BLANK ||
-	     event->notif_type == DRM_PANEL_EVENT_BLANK_LP) &&
-	    event->notif_data.early_trigger) {
+	mode = *(int *)ev->data;
+	if (event == MI_DISP_DPMS_EARLY_EVENT &&
+	    (mode == MI_DISP_DPMS_POWERDOWN || mode == MI_DISP_DPMS_LP1 ||
+	     mode == MI_DISP_DPMS_LP2)) {
 		flush_workqueue(core->event_wq);
 		queue_work(core->event_wq, &core->suspend_work);
-	} else if (event->notif_type == DRM_PANEL_EVENT_UNBLANK &&
-		   !event->notif_data.early_trigger) {
+	} else if (event == MI_DISP_DPMS_EVENT && mode == MI_DISP_DPMS_ON) {
 		flush_workqueue(core->event_wq);
 		queue_work(core->event_wq, &core->resume_work);
 	}
+
+	return NOTIFY_OK;
 }
 
 #ifdef CONFIG_TOUCHSCREEN_QGKI_GOODIX
@@ -2081,23 +2084,18 @@ static void goodix_charger_work(struct work_struct *work)
 	struct goodix_ts_core *core_data =
 		container_of(work, struct goodix_ts_core, charger_work);
 	const struct goodix_ts_hw_ops *hw_ops = core_data->hw_ops;
-	int status = 0;
+	int status;
 
-	if (core_data->init_stage >= CORE_INIT_STAGE2) {
-		status = !!power_supply_is_system_supplied();
-		if (status != core_data->charger_status
-			|| core_data->charger_status < 0) {
-			core_data->charger_status = status;
-			ts_debug("Power_supply_event:%d", status);
-			if (status) {
-				ts_info("charger usb in");
-				hw_ops->charger_on(core_data, true);
-			} else {
-				ts_info("charger usb exit");
-				hw_ops->charger_on(core_data, false);
-			}
-		}
-	}
+	if (core_data->init_stage != CORE_INIT_STAGE2 ||
+	    atomic_read(&core_data->suspended))
+		return;
+
+	status = power_supply_is_system_supplied();
+	if (status < 0 || !!status == core_data->charger_status)
+		return;
+
+	if (!hw_ops->charger_on(core_data, !!status))
+		core_data->charger_status = !!status;
 }
 #endif
 
@@ -2590,14 +2588,10 @@ int goodix_ts_stage2_init(struct goodix_ts_core *cd)
 	cd->tp_pm_suspend = false;
 	init_completion(&cd->pm_resume_completion);
 	device_init_wakeup(&cd->pdev->dev, 1);
-	cd->panel_notifier = panel_event_notifier_register(
-		PANEL_EVENT_NOTIFICATION_PRIMARY,
-		PANEL_EVENT_NOTIFIER_CLIENT_PRIMARY_TOUCH, NULL,
-		goodix_panel_event, cd);
-	if (IS_ERR(cd->panel_notifier)) {
-		ts_err("panel notifier registration failed: %ld", PTR_ERR(cd->panel_notifier));
-		cd->panel_notifier = NULL;
-	}
+	cd->panel_notifier.notifier_call = goodix_panel_event;
+	ret = mi_disp_register_client(&cd->panel_notifier);
+	if (ret)
+		ts_err("panel notifier registration failed: %d", ret);
 
 	cd->charger_notifier.notifier_call = goodix_ts_charger_notifier_callback;
 	ret = power_supply_reg_notifier(&cd->charger_notifier);
@@ -2716,6 +2710,7 @@ static int goodix_later_init_thread(void *data)
 		goto uninit_fw;
 	}
 	cd->init_stage = CORE_INIT_STAGE2;
+	queue_work(cd->event_wq, &cd->charger_work);
 	return 0;
 
 uninit_fw:
@@ -3158,8 +3153,7 @@ static void goodix_ts_remove(struct platform_device *pdev)
 
 	if (core_data->init_stage >= CORE_INIT_STAGE2) {
 		hw_ops->irq_enable(core_data, false);
-		if (core_data->panel_notifier)
-			panel_event_notifier_unregister(core_data->panel_notifier);
+		mi_disp_unregister_client(&core_data->panel_notifier);
 		if (core_data->charger_notifier_registered)
 			power_supply_unreg_notifier(&core_data->charger_notifier);
 		core_module_prob_sate = CORE_MODULE_REMOVED;
