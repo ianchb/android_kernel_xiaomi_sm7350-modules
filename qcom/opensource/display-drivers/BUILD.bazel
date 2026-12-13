@@ -80,3 +80,10 @@ ddk_headers(
 
 load(":targets/lahaina.bzl", "define_lahaina")
 define_lahaina()
+
+# Public UAPI inputs for userspace header generation.
+filegroup(
+    name = "userspace_uapi_headers",
+    srcs = glob(["include/uapi/**/*.h"]),
+    visibility = ["//visibility:public"],
+)

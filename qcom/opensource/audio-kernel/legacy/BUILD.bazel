@@ -70,3 +70,10 @@ ddk_module(
     local_defines = ["CONFIG_TARGET_PRODUCT_RENOIR", "TFA_NON_DSP_SOLUTION"],
     out = "tfa98xx_dlkm.ko",
 )
+
+# Public UAPI inputs for userspace header generation.
+filegroup(
+    name = "userspace_uapi_headers",
+    srcs = glob(["include/uapi/**/*.h"]),
+    visibility = ["//visibility:public"],
+)

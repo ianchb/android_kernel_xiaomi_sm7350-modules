@@ -164,3 +164,10 @@ define_shikra()
 define_shikravm()
 define_bengal_le()
 define_waipio()
+
+# Public UAPI inputs for userspace header generation.
+filegroup(
+    name = "userspace_uapi_headers",
+    srcs = glob(["include/uapi/**/*.h"]),
+    visibility = ["//visibility:public"],
+)

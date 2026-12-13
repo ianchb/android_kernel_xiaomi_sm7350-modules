@@ -169,3 +169,10 @@ config_setting(
     name = "haydn",
     flag_values = {":project_name": "haydn"},
 )
+
+# Public UAPI inputs for userspace header generation.
+filegroup(
+    name = "userspace_uapi_headers",
+    srcs = glob(["include/uapi/**/*.h"]),
+    visibility = ["//visibility:public"],
+)
