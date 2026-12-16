@@ -2430,6 +2430,45 @@ void log_power_src_val(void)
 		set_pwr_srcs_status(&pwr_data->uwb_vregs[itr], UWB_CORE);
 }
 
+/*
+ * The QCA6490 HAL expects a flat 32-word reply to the unsized ioctl.
+ * Keep the original order even when new rails are added internally.
+ */
+static int qca6490_get_power_sources(void __user *arg)
+{
+	static const u8 indices[] = {
+		BT_RESET_GPIO, BT_SW_CTRL_GPIO,
+		BT_VDD_AON_LDO, BT_VDD_DIG_LDO,
+		BT_VDD_RFA1_LDO, BT_VDD_RFA2_LDO,
+		BT_VDD_ASD_LDO, BT_VDD_XTAL_LDO,
+		BT_VDD_PA_LDO, BT_VDD_CORE_LDO,
+		BT_VDD_IO_LDO, BT_VDD_LDO,
+		BT_VDD_RFA_0p8, BT_VDD_RFACMN,
+		BT_RESET_GPIO_CURRENT, BT_SW_CTRL_GPIO_CURRENT,
+		BT_VDD_AON_LDO_CURRENT, BT_VDD_DIG_LDO_CURRENT,
+		BT_VDD_RFA1_LDO_CURRENT, BT_VDD_RFA2_LDO_CURRENT,
+		BT_VDD_ASD_LDO_CURRENT, BT_VDD_XTAL_LDO_CURRENT,
+		BT_VDD_PA_LDO_CURRENT, BT_VDD_CORE_LDO_CURRENT,
+		BT_VDD_IO_LDO_CURRENT, BT_VDD_LDO_CURRENT,
+		BT_VDD_RFA_0p8_CURRENT, BT_VDD_RFACMN_CURRENT,
+		BT_VDD_IPA_2p2, BT_VDD_IPA_2p2_CURRENT,
+		BT_VDD_SMPS, BT_VDD_SMPS_CURRENT,
+	};
+	int state[ARRAY_SIZE(indices)];
+	unsigned int i;
+
+	static_assert(sizeof(state) == 128);
+	for (i = 0; i < ARRAY_SIZE(indices); i++) {
+		u8 index = indices[i];
+
+		state[i] = power_src.platform_state[index];
+		if (state[i] == PWR_SRC_NOT_AVAILABLE)
+			state[i] = power_src.bt_state[index];
+	}
+
+	return copy_to_user(arg, state, sizeof(state)) ? -EFAULT : 0;
+}
+
 
 int btpower_retenion(enum plt_pwr_state client)
 {
@@ -3139,6 +3178,9 @@ static long bt_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	case BT_CMD_GETVAL_POWER_SRCS:
 		pr_info("BT_CMD_GETVAL_POWER_SRCS\n");
 		log_power_src_val();
+		if (!strcmp(pwr_data->compatible, "qcom,qca6490"))
+			return qca6490_get_power_sources((void __user *)arg);
+
 		if (copy_to_user((void __user *)arg, &power_src, sizeof(power_src))) {
 			pr_err("%s: copy to user failed\n", __func__);
 			ret = -EFAULT;
