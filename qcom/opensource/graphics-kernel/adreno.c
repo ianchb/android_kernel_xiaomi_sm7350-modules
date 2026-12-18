@@ -183,6 +183,7 @@ int adreno_get_firmware(struct adreno_device *adreno_dev,
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	const struct firmware *fw = NULL;
 	int ret;
+	u64 memflags = KGSL_MEMFLAGS_GPUREADONLY;
 
 	if (!IS_ERR_OR_NULL(firmware->memdesc))
 		return 0;
@@ -195,8 +196,11 @@ int adreno_get_firmware(struct adreno_device *adreno_dev,
 		return ret;
 	}
 
+	if (adreno_is_a622(adreno_dev))
+		memflags |= FIELD_PREP(KGSL_CACHEMODE_MASK, KGSL_CACHEMODE_WRITEBACK);
+
 	firmware->memdesc = kgsl_allocate_global(device, fw->size - 4, 0,
-				KGSL_MEMFLAGS_GPUREADONLY, KGSL_MEMDESC_UCODE,
+				memflags, KGSL_MEMDESC_UCODE,
 				"ucode");
 
 	ret = PTR_ERR_OR_ZERO(firmware->memdesc);
@@ -285,6 +289,10 @@ unsigned int adreno_get_rptr(struct adreno_ringbuffer *rb)
 static void adreno_touch_wakeup(struct adreno_device *adreno_dev)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
+
+	/* If device is already in SUSPEND state, don't act on touch wakeup */
+	if (device->state == KGSL_STATE_SUSPEND)
+		return;
 
 	/*
 	 * Don't schedule adreno_start in a high priority workqueue, we are
@@ -1815,7 +1823,15 @@ static int adreno_pm_resume(struct device *dev)
 	struct adreno_device *adreno_dev;
 	const struct adreno_power_ops *ops;
 
-	if (!device)
+	/*
+	 * The platform device is registered as a component master, so this
+	 * device is considered probed (and hence PM ops become callable) as
+	 * soon as adreno_probe() returns. However, the actual GPU
+	 * initialization only completes later in adreno_bind() once all the
+	 * components have probed. Until then the device is only partially
+	 * initialized, so gracefully no-op the PM callbacks.
+	 */
+	if (!device || !device->pdev_loaded)
 		return 0;
 
 	adreno_dev = ADRENO_DEVICE(device);
@@ -1861,7 +1877,15 @@ static int adreno_pm_suspend(struct device *dev)
 	const struct adreno_power_ops *ops;
 	int status;
 
-	if (!device)
+	/*
+	 * The platform device is registered as a component master, so this
+	 * device is considered probed (and hence PM ops become callable) as
+	 * soon as adreno_probe() returns. However, the actual GPU
+	 * initialization only completes later in adreno_bind() once all the
+	 * components have probed. Until then the device is only partially
+	 * initialized, so gracefully no-op the PM callbacks.
+	 */
+	if (!device || !device->pdev_loaded)
 		return 0;
 
 	adreno_dev = ADRENO_DEVICE(device);
@@ -1870,6 +1894,8 @@ static int adreno_pm_suspend(struct device *dev)
 	/* Return early if fault recovery is in progress */
 	if (!mutex_trylock(&adreno_dev->fault_recovery_mutex))
 		return -EDEADLK;
+
+	cancel_work_sync(&adreno_dev->input_work);
 
 	kgsl_mutex_lock(&device->mutex);
 	status = ops->pm_suspend(adreno_dev);
@@ -4233,7 +4259,7 @@ static int adreno_hibernation_suspend(struct device *dev)
 	const struct adreno_power_ops *ops;
 	int status;
 
-	if (!device)
+	if (!device || !device->pdev_loaded)
 		return 0;
 
 	adreno_dev = ADRENO_DEVICE(device);
@@ -4274,7 +4300,7 @@ static int adreno_hibernation_resume(struct device *dev)
 	const struct adreno_power_ops *ops;
 	int ret;
 
-	if (!device)
+	if (!device || !device->pdev_loaded)
 		return 0;
 
 	iommu = &device->mmu.iommu;
@@ -4314,10 +4340,13 @@ static const struct dev_pm_ops adreno_pm_ops = {
 	.thaw = adreno_hibernation_resume,
 	.poweroff = adreno_hibernation_suspend,
 	.restore = adreno_hibernation_resume,
+	.runtime_suspend = adreno_pm_suspend,
+	.runtime_resume = adreno_pm_resume,
 };
 #else
 static const struct dev_pm_ops adreno_pm_ops = {
 	SET_SYSTEM_SLEEP_PM_OPS(adreno_pm_suspend, adreno_pm_resume)
+	SET_RUNTIME_PM_OPS(adreno_pm_suspend, adreno_pm_resume, NULL)
 };
 #endif /* IS_ENABLED(CONFIG_QCOM_KGSL_HIBERNATION) */
 

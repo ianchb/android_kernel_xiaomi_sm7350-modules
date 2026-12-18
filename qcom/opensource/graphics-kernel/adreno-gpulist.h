@@ -969,6 +969,7 @@ static const struct adreno_a6xx_core adreno_gpu_core_a619_malabar = {
 	.protected_regs = a630_protected_regs,
 	.gx_cpr_toggle = true,
 	.highest_bank_bit = 14,
+	.ctxt_record_size = 780 * 1024,
 };
 
 static const struct adreno_a6xx_core adreno_gpu_core_a619_bourtzi = {
@@ -995,6 +996,7 @@ static const struct adreno_a6xx_core adreno_gpu_core_a619_bourtzi = {
 	.protected_regs = a630_protected_regs,
 	.gx_cpr_toggle = true,
 	.highest_bank_bit = 15,
+	.ctxt_record_size = 780 * 1024,
 };
 
 static const struct kgsl_regmap_list a620_hwcg_regs[] = {
@@ -3501,6 +3503,8 @@ static const struct gen8_nonctxt_regs gen8_2_0_nonctxt_regs[] = {
 	/* Disable PS out of order retire */
 	{ GEN8_SP_CHICKEN_BITS_2, 0xc20800, BIT(PIPE_NONE) },
 	{ GEN8_SP_CHICKEN_BITS_3, 0x00300000, BIT(PIPE_NONE) },
+	/* Disable TP info_attr_group3 */
+	{ GEN8_SP_CHICKEN_BITS_4, 0x00000020, BIT(PIPE_NONE) },
 	{ GEN8_SP_PERFCTR_SHADER_MASK, 0x0000003f, BIT(PIPE_NONE) },
 	{ GEN8_SP_HLSQ_DBG_ECO_CNTL, BIT(14),  BIT(PIPE_NONE) },
 	/* Ignore HLSQ shared constant feedback from SP */
@@ -3574,8 +3578,7 @@ static const struct adreno_gen8_core adreno_gpu_core_gen8_2_0 = {
 			ADRENO_HW_FENCE | ADRENO_BCL | ADRENO_ACD | ADRENO_GMU_BASED_DCVS |
 			ADRENO_GMU_THERMAL_MITIGATION | ADRENO_CLX | ADRENO_DEFER_GMEM_ALLOC |
 			ADRENO_GMU_MINBW | ADRENO_DCVS_PROFILE | ADRENO_TSENSE_DYNAMIC_PERIOD |
-			ADRENO_GMU_AB | ADRENO_GMU_FAST_CONTEXT_DESTROY |
-			ADRENO_GMU_DYNAMIC_CTX_PRIORITY,
+			ADRENO_GMU_AB | ADRENO_GMU_DYNAMIC_CTX_PRIORITY,
 		.gpudev = &adreno_gen8_hwsched_gpudev.base,
 		.perfcounters = &adreno_gen8_2_x_perfcounters,
 		.uche_gmem_alignment = SZ_64M,
@@ -3621,8 +3624,7 @@ static const struct adreno_gen8_core adreno_gpu_core_gen8_2_1 = {
 			ADRENO_HW_FENCE | ADRENO_BCL | ADRENO_ACD | ADRENO_GMU_BASED_DCVS |
 			ADRENO_GMU_THERMAL_MITIGATION | ADRENO_CLX | ADRENO_DEFER_GMEM_ALLOC |
 			ADRENO_GMU_MINBW | ADRENO_DCVS_PROFILE | ADRENO_TSENSE_DYNAMIC_PERIOD |
-			ADRENO_GMU_AB | ADRENO_GMU_FAST_CONTEXT_DESTROY |
-			ADRENO_GMU_DYNAMIC_CTX_PRIORITY,
+			ADRENO_GMU_AB | ADRENO_GMU_DYNAMIC_CTX_PRIORITY,
 		.gpudev = &adreno_gen8_hwsched_gpudev.base,
 		.perfcounters = &adreno_gen8_2_x_perfcounters,
 		.uche_gmem_alignment = SZ_64M,
@@ -4102,6 +4104,8 @@ static const struct gen8_nonctxt_regs gen8_9_0_nonctxt_regs[] = {
 	{ GEN8_VFD_CB_BUSY_REQ_CNT, 0x00200020, BIT(PIPE_BR) | BIT(PIPE_BV) },
 	{ GEN8_VFD_CB_LP_REQ_CNT, 0x00000020, BIT(PIPE_BR) | BIT(PIPE_BV) },
 	{ GEN8_SP_CHICKEN_BITS_3, 0x00300000, BIT(PIPE_NONE) },
+	/* Disable TP info_attr_group3 */
+	{ GEN8_SP_CHICKEN_BITS_4, 0x00000020, BIT(PIPE_NONE) },
 	{ GEN8_SP_PERFCTR_SHADER_MASK, 0x0000003f, BIT(PIPE_NONE) },
 	{ GEN8_SP_HLSQ_DBG_ECO_CNTL, BIT(14),  BIT(PIPE_NONE) },
 	/* Ignore HLSQ shared constant feedback from SP */

@@ -10,6 +10,7 @@ targets = [
     "bengal",
     "chora",
     "shikra",
+    "shikra_tiny",
 ]
 
 la_variants = [
