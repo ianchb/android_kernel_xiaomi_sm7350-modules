@@ -947,6 +947,7 @@ static void swrm_wait_for_fifo_avail(struct swr_mstr_ctrl *swrm, int swrm_rd_wr)
 {
 	u32 fifo_outstanding_cmd;
 	u32 fifo_retry_count = SWR_OVERFLOW_RETRY_COUNT;
+
 	if (!READ_ONCE(swrm->dev_up)) {
 		pr_debug("%s  swrm->dev_up not up , return \n",__func__);
 		return;
