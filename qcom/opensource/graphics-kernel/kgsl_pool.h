@@ -32,20 +32,24 @@ static inline int kgsl_pool_size_total(void)
 /**
  * struct kgsl_page_pool - Structure to hold information for the pool
  * @pool_order: Page order describing the size of the page
- * @page_count: Number of pages currently present in the pool
+ * @clean_page_count: Number of zeroed pages currently present in the pool
+ * @dirty_page_count: Number of pages currently present in the pool that need to be zeroed
  * @reserved_pages: Number of pages reserved at init for the pool
  * @list_lock: Spinlock for page list in the pool
- * @pool_rbtree: RB tree with all pages held/reserved in this pool
+ * @clean_pool_rbtree: RB tree with all pages held/reserved in this pool
+ * @dirty_pool_rbtree: RB tree with pages that need to be zeroed
  * @mempool: Mempool to pre-allocate tracking structs for pages in this pool
  * @debug_root: Pointer to the debugfs root for this pool
  * @max_pages: Limit on number of pages this pool can hold
  */
 struct kgsl_page_pool {
 	u32 pool_order;
-	u32 page_count;
+	u32 clean_page_count;
+	u32 dirty_page_count;
 	u32 reserved_pages;
 	spinlock_t list_lock;
-	struct rb_root pool_rbtree;
+	struct rb_root clean_pool_rbtree;
+	struct rb_root dirty_pool_rbtree;
 	mempool_t *mempool;
 	struct dentry *debug_root;
 	u32 max_pages;
@@ -54,19 +58,23 @@ struct kgsl_page_pool {
 /**
  * struct kgsl_page_pool - Structure to hold information for the pool
  * @pool_order: Page order describing the size of the page
- * @page_count: Number of pages currently present in the pool
+ * @clean_page_count: Number of zeroed pages currently present in the pool
+ * @dirty_page_count: Number of pages currently present in the pool that need to be zeroed
  * @reserved_pages: Number of pages reserved at init for the pool
  * @list_lock: Spinlock for page list in the pool
- * @page_list: List of pages held/reserved in this pool
+ * @clean_page_list: List of pages held/reserved in this pool
+ * @dirty_page_list: list of pages that need to be zeroed
  * @debug_root: Pointer to the debugfs root for this pool
  * @max_pages: Limit on number of pages this pool can hold
  */
 struct kgsl_page_pool {
 	u32 pool_order;
-	u32 page_count;
+	u32 clean_page_count;
+	u32 dirty_page_count;
 	u32 reserved_pages;
 	spinlock_t list_lock;
-	struct list_head page_list;
+	struct list_head clean_page_list;
+	struct list_head dirty_page_list;
 	struct dentry *debug_root;
 	u32 max_pages;
 };

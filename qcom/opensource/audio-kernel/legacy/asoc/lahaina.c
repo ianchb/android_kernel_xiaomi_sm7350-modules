@@ -16,6 +16,7 @@
 #include <linux/of_device.h>
 #include <linux/version.h>
 #include <linux/pm_qos.h>
+#include <linux/mutex.h>
 #if IS_ENABLED(CONFIG_QCOM_FSA4480_I2C)
 #include <linux/soc/qcom/fsa4480-i2c.h>
 #endif

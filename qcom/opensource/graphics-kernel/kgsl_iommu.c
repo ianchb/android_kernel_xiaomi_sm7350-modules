@@ -354,32 +354,27 @@ static size_t _iopgtbl_map_sg(struct kgsl_iommu_pt *pt, u64 gpuaddr,
 	return mapped;
 }
 
-static void kgsl_iommu_send_tlb_hint(struct kgsl_mmu *mmu, u32 tlb_hint)
+static void kgsl_iommu_send_tlb_hint(struct kgsl_mmu *mmu, bool skip)
 {
 	struct kgsl_device *device = KGSL_MMU_DEVICE(mmu);
 	struct kgsl_iommu *iommu = &mmu->iommu;
-	bool skip_tlb_mgnt = tlb_hint & KGSL_MMU_TLB_HINT_SKIP_MGNT;
-	bool skip_tlb_flush = tlb_hint & KGSL_MMU_TLB_HINT_SKIP_FLUSH;
 
 	/*
 	 * Send skip TLB hints for user context, LPAC context, and GMU domains
 	 * to the SMMU driver to skip TLB operations during slumber. This will
 	 * help avoid unnecessary CX GDSC toggling.
 	 */
-	qcom_skip_tlb_management(&iommu->user_context.pdev->dev,
-		skip_tlb_mgnt);
+	qcom_skip_tlb_management(&iommu->user_context.pdev->dev, skip);
 	if (iommu->lpac_context.domain)
-		qcom_skip_tlb_management(&iommu->lpac_context.pdev->dev,
-			skip_tlb_mgnt);
+		qcom_skip_tlb_management(&iommu->lpac_context.pdev->dev, skip);
 	if (device->gmu_core.domain)
-		qcom_skip_tlb_management(&device->gmu_core.pdev->dev,
-			skip_tlb_mgnt);
+		qcom_skip_tlb_management(&device->gmu_core.pdev->dev, skip);
 	/*
 	 * TLB operations are skipped during slumber. Incase CX doesn't
 	 * go down, it can result in incorrect translations due to stale
 	 * TLB entries. Flush TLB before boot up to ensure fresh start.
 	 */
-	if (!skip_tlb_mgnt && !skip_tlb_flush)
+	if (!skip)
 		kgsl_iommu_flush_tlb(mmu);
 }
 
@@ -796,6 +791,8 @@ static u32 KGSL_IOMMU_GET_CTX_REG(struct kgsl_iommu_context *ctx, u32 offset)
 static int kgsl_iommu_get_gpuaddr(struct kgsl_pagetable *pagetable,
 		struct kgsl_memdesc *memdesc);
 
+static void kgsl_iommu_put_gpuaddr(struct kgsl_memdesc *memdesc);
+
 #define KGSL_GLOBAL_MEM_PAGES (KGSL_IOMMU_GLOBAL_MEM_SIZE >> PAGE_SHIFT)
 
 static u64 global_get_offset(struct kgsl_device *device, u64 size,
@@ -848,12 +845,18 @@ static int kgsl_iommu_reserve_global_gpuaddr(struct kgsl_mmu *mmu,
 	if (memdesc->gpuaddr)
 		return -EINVAL;
 
-	if (memdesc->flags & KGSL_MEMFLAGS_SECURE) {
-		int ret = kgsl_iommu_get_gpuaddr(mmu->securepagetable, memdesc);
+	if (kgsl_memdesc_is_secured(memdesc)) {
+		if (IS_ERR_OR_NULL(mmu->securepagetable)) {
+			WARN_ONCE(1, "secure pagetable isn't probed\n");
+			return -EINVAL;
+		}
 
-		WARN_ON(ret);
+		return kgsl_iommu_get_gpuaddr(mmu->securepagetable, memdesc);
+	}
 
-		return ret;
+	if (IS_ERR_OR_NULL(mmu->defaultpagetable)) {
+		WARN_ONCE(1, "default pagetable isn't probed\n");
+		return -EINVAL;
 	}
 
 	offset = global_get_offset(device, memdesc->size + padding, &memdesc->priv);
@@ -866,18 +869,57 @@ static int kgsl_iommu_reserve_global_gpuaddr(struct kgsl_mmu *mmu,
 	return 0;
 }
 
-static void kgsl_iommu_map_global(struct kgsl_mmu *mmu,
-		struct kgsl_memdesc *memdesc, u32 padding)
+static void kgsl_iommu_unreserve_global_gpuaddr(struct kgsl_mmu *mmu,
+	struct kgsl_memdesc *memdesc, u32 padding)
 {
-	if (!memdesc->gpuaddr) {
-		if (kgsl_iommu_reserve_global_gpuaddr(mmu, memdesc, padding))
+	struct kgsl_device *device = KGSL_MMU_DEVICE(mmu);
+	u64 offset;
+
+	if (!memdesc->gpuaddr)
+		return;
+
+	if (kgsl_memdesc_is_secured(memdesc)) {
+		if (IS_ERR_OR_NULL(mmu->securepagetable))
 			return;
+
+		kgsl_iommu_put_gpuaddr(memdesc);
+		memdesc->gpuaddr = 0;
+		return;
 	}
 
-	if (memdesc->flags & KGSL_MEMFLAGS_SECURE)
-		kgsl_iommu_secure_map(mmu->securepagetable, memdesc);
+	if (IS_ERR_OR_NULL(mmu->defaultpagetable))
+		return;
+
+	offset = memdesc->gpuaddr - mmu->defaultpagetable->global_base;
+	bitmap_clear(device->global_map, offset >> PAGE_SHIFT,
+		(memdesc->size + padding) >> PAGE_SHIFT);
+
+	memdesc->gpuaddr = 0;
+}
+
+static int kgsl_iommu_map_global(struct kgsl_mmu *mmu,
+		struct kgsl_memdesc *memdesc, u32 padding)
+{
+	int ret;
+	bool reserve = false;
+
+	if (!memdesc->gpuaddr) {
+		ret = kgsl_iommu_reserve_global_gpuaddr(mmu, memdesc, padding);
+		if (ret)
+			return ret;
+
+		reserve = true;
+	}
+
+	if (kgsl_memdesc_is_secured(memdesc))
+		ret = kgsl_iommu_secure_map(mmu->securepagetable, memdesc);
 	else
-		kgsl_iommu_default_map(mmu->defaultpagetable, memdesc);
+		ret = kgsl_iommu_default_map(mmu->defaultpagetable, memdesc);
+
+	if (ret && reserve)
+		kgsl_iommu_unreserve_global_gpuaddr(mmu, memdesc, padding);
+
+	return ret;
 }
 
 /* Print the mem entry for the pagefault debugging */
@@ -1415,7 +1457,7 @@ static void kgsl_iommu_destroy_default_pagetable(struct kgsl_pagetable *pagetabl
 	struct kgsl_global_memdesc *md;
 
 	list_for_each_entry(md, &device->globals, node) {
-		if (md->memdesc.flags & KGSL_MEMFLAGS_SECURE)
+		if (kgsl_memdesc_is_secured(&md->memdesc))
 			continue;
 
 		kgsl_iommu_default_unmap(pagetable, &md->memdesc);
@@ -2467,8 +2509,7 @@ static int kgsl_iommu_get_gpuaddr(struct kgsl_pagetable *pagetable,
 	if (WARN_ON(kgsl_memdesc_use_cpu_map(memdesc)))
 		return -EINVAL;
 
-	if (memdesc->flags & KGSL_MEMFLAGS_SECURE &&
-			pagetable->name != KGSL_MMU_SECURE_PT)
+	if (kgsl_memdesc_is_secured(memdesc) && (pagetable->name != KGSL_MMU_SECURE_PT))
 		return -EINVAL;
 
 	size = kgsl_memdesc_footprint(memdesc);
@@ -2818,7 +2859,6 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 	struct kgsl_iommu *iommu = KGSL_IOMMU(device);
 	struct kgsl_mmu *mmu = &device->mmu;
 	struct device_node *node = pdev->dev.of_node;
-	struct kgsl_global_memdesc *md;
 	struct resource *res;
 
 	/* Create a kmem cache for the pagetable address objects */
@@ -2895,20 +2935,6 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 
 	/* Probe the secure pagetable (this is optional) */
 	iommu_probe_secure_context(device, node);
-
-	/* Map any globals that might have been created early */
-	list_for_each_entry(md, &device->globals, node) {
-
-		if (md->memdesc.flags & KGSL_MEMFLAGS_SECURE) {
-			if (IS_ERR_OR_NULL(mmu->securepagetable))
-				continue;
-
-			kgsl_iommu_secure_map(mmu->securepagetable,
-				&md->memdesc);
-		} else
-			kgsl_iommu_default_map(mmu->defaultpagetable,
-				&md->memdesc);
-	}
 
 	/* QDSS is supported only when QCOM_KGSL_QDSS_STM is enabled */
 	if (IS_ENABLED(CONFIG_QCOM_KGSL_QDSS_STM))

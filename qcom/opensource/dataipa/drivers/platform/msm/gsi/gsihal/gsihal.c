@@ -67,6 +67,8 @@ bail_err_exit:
 void gsihal_destroy(void)
 {
 	GSIDBG("Entry\n");
-	kfree(gsihal_ctx);
-	gsihal_ctx = NULL;
+	if (gsihal_ctx) {
+		kfree(gsihal_ctx);
+		gsihal_ctx = NULL;
+	}
 }

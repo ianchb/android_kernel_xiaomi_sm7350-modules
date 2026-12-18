@@ -3318,7 +3318,7 @@ int msm_vidc_remove_session(struct msm_vidc_inst *inst)
 
 	core_lock(core, __func__);
 	list_for_each_entry_safe(i, temp, &core->instances, list) {
-		if (i->session_id == inst->session_id) {
+		if (i == inst) {
 			list_move_tail(&i->list, &core->dangling_instances);
 			i_vpr_h(inst, "%s: removed session %#x\n",
 				__func__, i->session_id);
@@ -3338,11 +3338,20 @@ int msm_vidc_remove_dangling_session(struct msm_vidc_inst *inst)
 	struct msm_vidc_core *core;
 	u32 count = 0, dcount = 0;
 
+	if (!inst) {
+		d_vpr_e("%s: Invalid instance\n", __func__);
+		return -EINVAL;
+	}
+
 	core = inst->core;
+	if (!core) {
+		d_vpr_e("%s: session is probably cleaned up\n", __func__);
+		return 0;
+	}
 
 	core_lock(core, __func__);
 	list_for_each_entry_safe(i, temp, &core->dangling_instances, list) {
-		if (i->session_id == inst->session_id) {
+		if (i == inst) {
 			list_del_init(&i->list);
 			i_vpr_h(inst, "%s: removed dangling session %#x\n",
 				__func__, i->session_id);
@@ -4200,6 +4209,12 @@ int msm_vidc_trigger_ssr(struct msm_vidc_core *core,
 		u64 trigger_ssr_val)
 {
 	struct msm_vidc_ssr *ssr;
+	u32 ssr_type;
+
+	if (!core) {
+		d_vpr_e("%s: invalid params\n", __func__);
+		return -EINVAL;
+	}
 
 	ssr = &core->ssr;
 	/*
@@ -4212,18 +4227,29 @@ int msm_vidc_trigger_ssr(struct msm_vidc_core *core,
 	d_vpr_e("%s: trigger ssr is called. trigger ssr val: %#llx\n",
 		__func__, trigger_ssr_val);
 
-	ssr->ssr_type = (trigger_ssr_val &
+	ssr_type = (trigger_ssr_val &
 		(unsigned long)SSR_TYPE) >> SSR_TYPE_SHIFT;
+
+	core_lock(core, __func__);
+	if (core->state != MSM_VIDC_CORE_INIT) {
+		d_vpr_e("%s: core not initialized\n", __func__);
+		core_unlock(core, __func__);
+		return -EINVAL;
+	}
 
 	if (!is_ssr_type_allowed(core, ssr->ssr_type)) {
 		d_vpr_h("SSR Type %#x is not allowed\n", ssr->ssr_type);
+		core_unlock(core, __func__);
 		return 0;
 	}
 
+	ssr = &core->ssr;
+	ssr->ssr_type = ssr_type;
 	ssr->sub_client_id = (trigger_ssr_val &
 			(unsigned long)SSR_SUB_CLIENT_ID) >> SSR_SUB_CLIENT_ID_SHIFT;
 	ssr->test_addr = (trigger_ssr_val &
 			(unsigned long)SSR_ADDR_ID) >> SSR_ADDR_SHIFT;
+	core_unlock(core, __func__);
 	schedule_work(&core->ssr_work);
 	return 0;
 }

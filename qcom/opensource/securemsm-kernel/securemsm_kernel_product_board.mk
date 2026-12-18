@@ -123,6 +123,15 @@ ifeq ($(TARGET_SUPPORTS_WEAR_OS), true)
   ENABLE_SST_INVOKE_TEST := false
 endif #TARGET_SUPPORTS_WEAR_OS
 
+# Disable unused securemsm drivers for _tiny_32go targets.
+ifeq ($(TARGET_BOARD_SUFFIX),_tiny_32go)
+  ENABLE_QCRYPTO_DLKM := false
+  ENABLE_HDCP_QSEECOM_DLKM := false
+  ENABLE_SMMU_PROXY := false
+  ENABLE_HDCP_TEST := false
+  ENABLE_SECCAM_TEST := false
+endif
+
 # Enable Hibernate kernel module
 ifeq ($(ENABLE_SECUREMSM_DLKM), true)
   ifeq ($(filter $(TARGET_BOARD_PLATFORM), seraph vienna),$(TARGET_BOARD_PLATFORM))

@@ -14070,6 +14070,13 @@ void ipa3_enable_dcd(void)
 
 	/* recommended values for IPA 3.5 according to IPA HPG */
 	idle_indication_cfg.const_non_idle_enable = false;
+
+	/* GemNOC DDR pre-init touch on clock enable
+	 * Not Applicable on all 5.2 IPA HW targets
+	 */
+	if(ipa3_ctx->gemnoc_ddr_init)
+		idle_indication_cfg.const_non_idle_enable = true;
+
 	idle_indication_cfg.enter_idle_debounce_thresh = 256;
 
 	ipahal_write_reg_fields(IPA_IDLE_INDICATION_CFG,

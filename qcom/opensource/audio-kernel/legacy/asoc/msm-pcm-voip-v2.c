@@ -814,11 +814,11 @@ err:
 	return ret;
 }
 
-#if 0
 static int msm_pcm_playback_copy(struct snd_pcm_substream *substream, int a,
-	unsigned long hwoff, void __user *buf, unsigned long fbytes)
+	unsigned long hwoff, struct iov_iter *iter, unsigned long fbytes)
 {
 	int ret = 0;
+	size_t count = 0;
 	struct voip_buf_node *buf_node = NULL;
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct voip_drv_info *prtd = runtime->private_data;
@@ -849,26 +849,46 @@ static int msm_pcm_playback_copy(struct snd_pcm_substream *substream, int a,
 			list_del(&buf_node->list);
 			spin_unlock_irqrestore(&prtd->dsp_lock, dsp_flags);
 			if (prtd->mode == MODE_PCM) {
-				ret = copy_from_user(&buf_node->frame.voc_pkt,
-							buf, fbytes);
-				if (ret) {
-					pr_err("%s: copy from user failed %d\n",
-					       __func__, ret);
+				count = copy_from_iter(&buf_node->frame.voc_pkt,
+							fbytes, iter);
+				if (count != fbytes) {
+					pr_err("%s: copy_from_iter() returned (%zu), expected (%lu)\n",
+						__func__, count, fbytes);
+					spin_lock_irqsave(&prtd->dsp_lock, dsp_flags);
+					list_add_tail(&buf_node->list, &prtd->free_in_queue);
+					spin_unlock_irqrestore(&prtd->dsp_lock, dsp_flags);
 					return -EFAULT;
 				}
 				buf_node->frame.pktlen = fbytes;
 			} else {
-				ret = copy_from_user(&buf_node->frame,
-							buf, fbytes);
-				if (ret) {
-					pr_err("%s: copy from user failed %d\n",
-					       __func__, ret);
+				count = copy_from_iter(&buf_node->frame,
+							fbytes, iter);
+				if (count != fbytes) {
+					pr_err("%s: copy_from_iter() returned (%zu), expected (%lu)\n",
+						__func__, count, fbytes);
+					spin_lock_irqsave(&prtd->dsp_lock, dsp_flags);
+					list_add_tail(&buf_node->list, &prtd->free_in_queue);
+					spin_unlock_irqrestore(&prtd->dsp_lock, dsp_flags);
 					return -EFAULT;
 				}
-				if (buf_node->frame.pktlen >= fbytes)
-					buf_node->frame.pktlen = fbytes -
-					(sizeof(buf_node->frame.frm_hdr) +
-					 sizeof(buf_node->frame.pktlen));
+				/* For non-PCM writes, fbytes can be smaller than the frame header plus
+				packet-length field. If existing or partially copied pktlen is at least fbytes,
+				subtracting those header sizes from the unsigned fbytes underflows. The resulting
+				huge length is queued and later used to build a DSP packet, risking an out-of-bounds copy.
+				Reject writes shorter than the metadata size, return the node to free_in_queue,
+				and bound pktlen by the actual payload bytes available.*/
+				size_t hdr_len = sizeof(buf_node->frame.frm_hdr) +
+							sizeof(buf_node->frame.pktlen);
+
+				if (fbytes < hdr_len) {
+					spin_lock_irqsave(&prtd->dsp_lock, dsp_flags);
+					list_add_tail(&buf_node->list, &prtd->free_in_queue);
+					spin_unlock_irqrestore(&prtd->dsp_lock, dsp_flags);
+					return -EINVAL;
+				}
+
+				if (buf_node->frame.pktlen > fbytes - hdr_len)
+					buf_node->frame.pktlen = fbytes - hdr_len;
 			}
 			spin_lock_irqsave(&prtd->dsp_lock, dsp_flags);
 			list_add_tail(&buf_node->list, &prtd->in_queue);
@@ -876,6 +896,9 @@ static int msm_pcm_playback_copy(struct snd_pcm_substream *substream, int a,
 		} else {
 			pr_err("%s: Write cnt %lu is > VOIP_MAX_VOC_PKT_SIZE\n",
 				__func__, fbytes);
+			spin_lock_irqsave(&prtd->dsp_lock, dsp_flags);
+			list_add_tail(&buf_node->list, &prtd->free_in_queue);
+			spin_unlock_irqrestore(&prtd->dsp_lock, dsp_flags);
 			ret = -ENOMEM;
 		}
 
@@ -889,10 +912,11 @@ static int msm_pcm_playback_copy(struct snd_pcm_substream *substream, int a,
 	return  ret;
 }
 static int msm_pcm_capture_copy(struct snd_pcm_substream *substream,
-		int channel, unsigned long hwoff, void __user *buf,
+		int channel, unsigned long hwoff, struct iov_iter *iter,
 						unsigned long fbytes)
 {
 	int ret = 0;
+	size_t count = 0;
 	struct voip_buf_node *buf_node = NULL;
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct voip_drv_info *prtd = runtime->private_data;
@@ -925,22 +949,25 @@ static int msm_pcm_capture_copy(struct snd_pcm_substream *substream,
 			list_del(&buf_node->list);
 			spin_unlock_irqrestore(&prtd->dsp_ul_lock, dsp_flags);
 			if (prtd->mode == MODE_PCM) {
-				ret = copy_to_user(buf,
-						   &buf_node->frame.voc_pkt,
-						   buf_node->frame.pktlen);
+				count = copy_to_iter(&buf_node->frame.voc_pkt,
+						   buf_node->frame.pktlen, iter);
+				if (count != buf_node->frame.pktlen) {
+					pr_err("%s: copy_to_iter() returned (%zu), expected (%d)\n",
+						__func__, count, buf_node->frame.pktlen);
+					ret = -EFAULT;
+				}
 			} else {
 				size = sizeof(buf_node->frame.frm_hdr) +
 				       sizeof(buf_node->frame.pktlen) +
 				       buf_node->frame.pktlen;
 
-				ret = copy_to_user(buf,
-						   &buf_node->frame,
-						   size);
-			}
-			if (ret) {
-				pr_err("%s: Copy to user returned %d\n",
-					__func__, ret);
-				ret = -EFAULT;
+				count = copy_to_iter(&buf_node->frame,
+						   size, iter);
+				if (count != size) {
+					pr_err("%s: copy_to_iter() returned (%zu), expected (%d)\n",
+					__func__, count, size);
+					ret = -EFAULT;
+				}
 			}
 			spin_lock_irqsave(&prtd->dsp_ul_lock, dsp_flags);
 			list_add_tail(&buf_node->list,
@@ -963,19 +990,17 @@ static int msm_pcm_capture_copy(struct snd_pcm_substream *substream,
 	return ret;
 }
 static int msm_pcm_copy(struct snd_soc_component *component,
-	struct snd_pcm_substream *substream, int a,
-	 unsigned long hwoff, void __user *buf, unsigned long fbytes)
+        struct snd_pcm_substream *substream, int a,
+         unsigned long hwoff, struct iov_iter *iter, unsigned long fbytes)
 {
-	int ret = 0;
+        int ret = 0;
 
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
-		ret = msm_pcm_playback_copy(substream, a, hwoff, buf, fbytes);
-	else if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
-		ret = msm_pcm_capture_copy(substream, a, hwoff, buf, fbytes);
-
-	return ret;
+        if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
+                ret = msm_pcm_playback_copy(substream, a, hwoff, iter, fbytes);
+        else if (substream->stream == SNDRV_PCM_STREAM_CAPTURE)
+                ret = msm_pcm_capture_copy(substream, a, hwoff, iter, fbytes);
+        return ret;
 }
-#endif
 
 static int msm_pcm_close(struct snd_soc_component *component,
 		struct snd_pcm_substream *substream)
@@ -1650,14 +1675,15 @@ static int msm_asoc_pcm_new(struct snd_soc_component *component,
 
 static struct snd_soc_component_driver msm_soc_component = {
 	.name			= DRV_NAME,
-	.pcm_construct	= msm_asoc_pcm_new,
-	.probe		= msm_pcm_voip_probe,
+	.pcm_construct		= msm_asoc_pcm_new,
+	.probe			= msm_pcm_voip_probe,
 	.open			= msm_pcm_open,
 	.hw_params		= msm_pcm_hw_params,
-	.close		= msm_pcm_close,
+	.close			= msm_pcm_close,
 	.prepare		= msm_pcm_prepare,
 	.trigger		= msm_pcm_trigger,
 	.pointer		= msm_pcm_pointer,
+	.copy			= msm_pcm_copy,
 	.mmap			= msm_pcm_mmap,
 };
 

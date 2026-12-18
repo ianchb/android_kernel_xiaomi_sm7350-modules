@@ -93,7 +93,7 @@ def define_target_variant_modules(target, variant, modules, extra_options = [], 
             ],
             "//vendor/xiaomi/sm7350:socrepo_false": [],
         })
-    qseecom_proxy_targets = ["sun", "canoe", "vienna", "qcs610", "monaco", "alor-le", "malabar", "seraph", "vienna-le", "bengal", "shikra", "lahaina", "bengal-le", "waipio", "autogvm"]
+    qseecom_proxy_targets = ["sun", "canoe", "vienna", "qcs610", "monaco", "alor-le", "malabar", "seraph", "vienna-le", "bengal", "shikra", "shikra_tiny", "lahaina", "bengal-le", "waipio", "autogvm"]
     if target in qseecom_proxy_targets:
         deps += select({
             "//vendor/xiaomi/sm7350:socrepo_true": [

@@ -23,7 +23,7 @@ def define_shikra(t,v):
         ],
 )
 
-def define_shikra_tiny_32go(t,v):
+def define_shikra_tiny(t,v):
     define_target_variant_modules(
         target = t,
         variant = v,
@@ -223,6 +223,7 @@ def define_art(t,v):
             "goodix_ts2",
             "st_fts",
             "synaptics_tcm2_ts",
+            "hynitron_touch",
             "qts"
         ],
         config_options = [
@@ -236,6 +237,7 @@ def define_art(t,v):
             "CONFIG_TOUCHSCREEN_ST",
             "CONFIG_QTS_ENABLE",
             "CONFIG_TOUCHSCREEN_SYNAPTICS_TCM2",
+            "CONFIG_TOUCHSCREEN_HYNITRON",
             "CONFIG_TOUCHSCREEN_DUMMY"
         ],
 )
@@ -401,7 +403,8 @@ def define_lahaina(t,v):
             "nt36xxx-i2c",
 	    "qts",
 	    "focaltech_fts",
-	    "atmel_mxt_ts"
+	    "atmel_mxt_ts",
+	    "ilitek"
         ],
         config_options = [
             "TOUCH_DLKM_ENABLE",
@@ -410,7 +413,8 @@ def define_lahaina(t,v):
 	    "CONFIG_QTS_ENABLE",
             "CONFIG_TOUCHSCREEN_NT36XXX_I2C",
 	    "CONFIG_TOUCH_FOCALTECH",
-	    "CONFIG_TOUCHSCREEN_ATMEL_MXT"
+	    "CONFIG_TOUCHSCREEN_ATMEL_MXT",
+	    "CONFIG_TOUCHSCREEN_ILITEK_V3",
         ],
 )
 def define_waipio(t,v):
@@ -420,6 +424,7 @@ def define_waipio(t,v):
         registry = touch_driver_modules,
         modules = [
             "qts",
+            "nt36xxx-i2c",
             "focaltech_fts"
         ],
         config_options = [
@@ -427,6 +432,7 @@ def define_waipio(t,v):
             "CONFIG_ARCH_WAIPIO",
             "CONFIG_MSM_TOUCH",
             "CONFIG_QTS_ENABLE",
+            "CONFIG_TOUCHSCREEN_NT36XXX_I2C",
             "CONFIG_TOUCH_FOCALTECH",
         ],
 )
@@ -507,8 +513,8 @@ def define_touch_target():
             define_artvm(t, v)
         elif t == "art16k":
             define_art(t, v)
-        elif t == "shikra_tiny_32go":
-            define_shikra_tiny_32go(t, v)
+        elif t == "shikra_tiny":
+            define_shikra_tiny(t, v)
         elif t == "shikra_64go":
             define_shikra_64go(t, v)
         elif t == "shikra":

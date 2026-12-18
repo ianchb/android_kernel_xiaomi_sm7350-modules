@@ -158,6 +158,7 @@ struct msm_vidc_core {
 	u32                                    device_region_tbl_count;
 	struct frequency_table                *freq_tbl;
 	u32                                    freq_tbl_count;
+	u32                                    session_id;
 };
 
 #endif // _MSM_VIDC_CORE_H_

@@ -117,7 +117,8 @@ def external_deps(target, variant):
         "bengal-le",
         "chora",
         "malabar",
-        "shikra"
+        "shikra",
+        "shikra_tiny"
         ]:
         deplist = deplist + [
             "//vendor/xiaomi/sm7350-modules/qcom/opensource/mm-drivers/hw_fence:hw_fence_headers"
