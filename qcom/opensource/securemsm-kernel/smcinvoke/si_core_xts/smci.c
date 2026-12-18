@@ -1537,6 +1537,11 @@ static long process_invoke_req(struct file *filp, unsigned int cmd, unsigned lon
 
 	/* TODO. Move this initialization to SI-CORE. */
 	u_req.result = OBJECT_ERROR_INVALID;
+	/*
+	 * Mark this invocation as coming from userspace.
+	 * Marking hard coded
+	 */
+	oic->flags |= 8;
 
 	trace_process_invoke_req_wait(si_object_name(object), typeof_si_object(object), u_req.op,
 		u_req.counts);
