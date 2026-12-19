@@ -3050,70 +3050,33 @@ done:
 
 #ifdef ENABLE_SVA_MIXER_CTL
 
-static int msm_lsm_cdev_session_lut(struct snd_pcm_substream *substream, uint8_t operation)
+static int msm_lsm_cdev_session_lut(struct snd_pcm_substream *substream,
+				    uint8_t operation, int pcm_device)
 {
+	struct snd_pcm_substream *entry;
+	int i;
 
-	uint8_t i = 0;
-	int ret = 0;
+	for (i = 0; i < LSM_MAX_SESSION_COUNT; i++) {
+		entry = &sub_str_info[i];
+		if (operation == SET_INFO) {
+			if (entry->pcm)
+				continue;
+			*entry = *substream;
+			return 0;
+		}
 
-	if (!substream)
-		return -EINVAL;
+		if (!entry->pcm || entry->pcm->device != pcm_device)
+			continue;
 
-	switch (operation)
-	{
-		case SET_INFO:
-			ret = -ENODEV;
-			for (i = 0; i < LSM_MAX_SESSION_COUNT; i++) {
-				if (sub_str_info[i].pcm == NULL) {
-					memcpy(&sub_str_info[i], substream,
-							sizeof(struct snd_pcm_substream));
-					ret = 0;
-					break;
-				}
-			}
-			break;
-		case GET_INFO:
-			for (i = 0; i < LSM_MAX_SESSION_COUNT; i++)
-			{
-				if (sub_str_info[i].pcm == NULL)
-					continue;
-
-				if (substream->number == sub_str_info[i].pcm->device)
-				{
-					memcpy(substream, &sub_str_info[i],
-							sizeof(struct snd_pcm_substream));
-					ret = 0;
-					break;
-				}
-				else
-				{
-					ret = -ENODEV;
-				}
-			}
-			break;
-		case CLEAR_INFO:
-			for (i = 0; i < LSM_MAX_SESSION_COUNT; i++)
-			{
-				if (sub_str_info[i].pcm == NULL)
-					continue;
-
-				if (substream->number == sub_str_info[i].pcm->device)
-				{
-					memset(&sub_str_info[i], 0,
-							sizeof(struct snd_pcm_substream));
-					ret = 0;
-					break;
-				}
-				else
-				{
-					ret = -ENODEV;
-				}
-			}
-			break;
-		default:
-			ret = -EINVAL;
+		if (operation == GET_INFO)
+			*substream = *entry;
+		else if (operation == CLEAR_INFO)
+			memset(entry, 0, sizeof(*entry));
+		else
+			return -EINVAL;
+		return 0;
 	}
-	return ret;
+	return -ENODEV;
 }
 #endif
 
@@ -3198,7 +3161,7 @@ static int msm_lsm_open(struct snd_soc_component *component, struct snd_pcm_subs
 	prtd->ws = wakeup_source_register(rtd->dev, "lsm-client");
 
 #ifdef ENABLE_SVA_MIXER_CTL
-	msm_lsm_cdev_session_lut(substream, SET_INFO);
+	msm_lsm_cdev_session_lut(substream, SET_INFO, substream->pcm->device);
 #endif
 
 	return 0;
@@ -3470,7 +3433,7 @@ static int msm_lsm_close(struct snd_soc_component *component, struct snd_pcm_sub
 	wake_up(&prtd->event_wait);
 
 	/* Clear LUT *before* freeing, so ioctl re-validation returns -EINVAL. */
-	msm_lsm_cdev_session_lut(substream, CLEAR_INFO);
+	msm_lsm_cdev_session_lut(NULL, CLEAR_INFO, substream->pcm->device);
 
 	/* Serialize: wait for any ioctl currently holding lsm_api_lock to finish. */
 	mutex_lock(&prtd->lsm_api_lock);
@@ -5124,9 +5087,7 @@ static long msm_lsm_cdev_ioctl(struct file *file,
 	case SNDRV_LSM_GENERIC_DET_EVENT:
 		if (copy_from_user(&lsm_info, (void *)arg,sizeof(lsm_info)))
 			goto done;
-		/*Using substream.number to pass the device number*/
-		substream.number = lsm_info.dev_num;
-		if (msm_lsm_cdev_session_lut(&substream, GET_INFO))
+		if (msm_lsm_cdev_session_lut(&substream, GET_INFO, lsm_info.dev_num))
 		{
 			pr_err(" %s Failed to get the required data", __func__);
 			return -EFAULT;
@@ -5158,8 +5119,8 @@ static long msm_lsm_cdev_ioctl(struct file *file,
 		* the session was closed while we waited, GET_INFO fails here. */
 		if (lsm_dev) {
 			mutex_lock(&lsm_dev->lock);
-			substream.number = lsm_info.dev_num;
-			if (msm_lsm_cdev_session_lut(&substream, GET_INFO) != 0 ||
+			if (msm_lsm_cdev_session_lut(&substream, GET_INFO,
+						     lsm_info.dev_num) ||
 				!substream.runtime ||
 				!substream.runtime->private_data) {
 				mutex_unlock(&lsm_dev->lock);
@@ -5216,9 +5177,7 @@ static long msm_lsm_cdev_ioctl(struct file *file,
 		break;
 		case LSM_LUT_CLEAR_INFO:
 		{
-			struct snd_pcm_substream substream;
-			substream.number = (int)arg;
-			if (msm_lsm_cdev_session_lut(&substream, CLEAR_INFO))
+			if (msm_lsm_cdev_session_lut(NULL, CLEAR_INFO, (int)arg))
 				pr_err("%s: LUT clear info failed", __func__);
 		}
 		break;
